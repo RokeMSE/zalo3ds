@@ -8,6 +8,7 @@
 
 #include "../third_party/json.hpp"
 #include "http.h"
+#include "mention.h"
 
 namespace zl {
 using Json = nlohmann::json;
@@ -17,6 +18,7 @@ struct Message {
     std::string rawFrom, rawTo;  // as Zalo sent them; the read receipt needs them
     int64_t ts = 0;
     bool group = false, self = false;
+    bool mentionsMe = false;  // by name or with @All
 };
 
 struct Contact {
@@ -46,7 +48,11 @@ public:
     Result login();
     Result friends(std::vector<Contact>& out);
     Result groups(std::vector<Contact>& out);
-    Result sendText(const Contact& to, const std::string& text, std::string& msgId);
+    // The other people in a group, as far as Zalo gives their names.
+    Result members(const std::string& groupId, std::vector<Contact>& out);
+    // Mentions are for groups only.
+    Result sendText(const Contact& to, const std::string& text,
+                    const std::vector<Mention>& mentions, std::string& msgId);
     Result sendSeen(const std::vector<Message>& messages);
 
     Result connect();       // opens the message socket
@@ -86,6 +92,7 @@ private:
 
     Result call(const std::string& service, const std::string& path, const Json& params, bool post,
                 Json& out, Params query = {});
+    Result groupDetails(const std::vector<std::string>& ids, Json& out);
     Result callChat(bool group, const std::string& path, const Json& params, Json& out);
 
     void sendCommand(int command, const Json& data);

@@ -12,6 +12,7 @@ namespace zl {
 // Top screen
 constexpr int kTitleHeight = 24, kPageHeight = kScreenHeight - kTitleHeight;
 constexpr int kBubbleTextWidth = 260, kBubblePadding = 8;
+constexpr int kMentionMark = 3;  // the bar on a message that mentions the user
 constexpr int kQrSize = 200, kQrFrame = 240;
 constexpr uint32_t kQrPaper = 0xffffffff;  // in each theme, or phones cannot read the code
 // Bottom screen
@@ -25,6 +26,8 @@ const Ui::Area Ui::kBack{8, 194, 96, 38};
 const Ui::Area Ui::kTelex{112, 194, 96, 38};
 const Ui::Area Ui::kSend{216, 194, 96, 38};
 const Ui::Area Ui::kWriteArea{0, kTabHeight, kBottomWidth, 158};
+const Ui::Area Ui::kMention{230, 0, 90, kTabHeight};
+const Ui::Area Ui::kMentionBack{0, 0, 90, kTabHeight};
 
 Ui::Area Ui::rowArea(int row) {
     return {0, float(kTabHeight + row * kRowHeight), kBottomWidth, kRowHeight};
@@ -80,12 +83,15 @@ Ui::View Ui::view() const {
         case Phase::Scanned: return View::SigningIn;
         case Phase::TakenOver:
         case Phase::Failed: return View::Stopped;
-        default: return open_.empty() ? View::List : View::Chat;
+        default: break;
     }
+    if (open_.empty()) return View::List;
+    return mentionOpen_ ? View::Mention : View::Chat;
 }
 
 void Ui::openChat(const std::string& key) {
     open_ = key;
+    mentionOpen_ = false;
     chatScroll_ = 0;
     session_.setOpen(key);
 }
@@ -96,12 +102,12 @@ void Ui::showSettings(bool show) {
 }
 
 void Ui::setTyped(const std::string& text) {
-    drafts_[open_] = text;
+    drafts_[open_].typed = text;
     invalidate();
 }
 
-std::string Ui::draftText() {
-    return settings_.telex ? telex(typed()) : typed();
+MessageText Ui::message() {
+    return drafts_[open_].finish(settings_.telex);
 }
 
 void Ui::refresh(Gfx& g) {
@@ -115,6 +121,7 @@ void Ui::refresh(Gfx& g) {
         loadRows();
     else
         layoutChat(g);
+    if (mentionOpen_) loadPeople();
 }
 
 void Ui::loadQr(Gfx& g) {
@@ -135,8 +142,18 @@ void Ui::loadRows() {
     }
     // The list order changes with each message. Keep the same chat selected.
     for (size_t i = 0; i < rows_.size(); i++)
-        if (rows_[i].key == selectedKey_) selected_ = int(i);
-    selected_ = std::max(0, std::min(selected_, int(rows_.size()) - 1));
+        if (rows_[i].key == selectedKey_) cursor_.row = int(i);
+    cursor_.row = std::max(0, std::min(cursor_.row, int(rows_.size()) - 1));
+}
+
+void Ui::loadPeople() {
+    MemberList list = session_.members(open_);
+    people_ = std::move(list.people);
+    people_.insert(people_.begin(), {kEveryone, "All"});
+    if (list.loading)
+        peopleStatus_ = "Loading the members...";
+    else
+        peopleStatus_ = list.failed ? "Zalo did not send all members. Go back and try again." : "";
 }
 
 // ---- Chat layout ------------------------------------------------------------
@@ -166,7 +183,9 @@ void Ui::layoutChat(Gfx& g) {
         addBubble(g, b);
     }
 
-    const std::string draft = readable(draftText());
+    const MessageText written = message();
+    const std::string draft = readable(written.text);
+    draftMentions_ = written.mentions.size();
     draftLines_.clear();
     if (!draft.empty()) draftLines_ = wrap(g, draft, 288, 200);
 }
@@ -192,6 +211,7 @@ void Ui::addBubble(Gfx& g, const Bubble& b) {
     const float w = textWidth + 2 * kBubblePadding + 1, h = float(lineCount * kLine + 8);
     const float x = b.self ? kTopWidth - 8 - w : 8;
     boxes_.push_back({{x, height_, w, h}, b.self ? c.mine : c.surface});
+    if (b.mentionsMe) boxes_.push_back({{x, height_, kMentionMark, h}, c.accent});
 
     float y = height_ + 4;
     const auto addLine = [&](const std::string& line, uint32_t color) {
@@ -230,6 +250,7 @@ Action Ui::update(const Input& in, Gfx& g) {
         case View::SigningIn: break;
         case View::Stopped: updateStopped(in); break;
         case View::Chat: return updateChat(in);
+        case View::Mention: updateMention(in); break;
         case View::List: updateList(in, g); break;
     }
     return Action::None;
@@ -256,6 +277,10 @@ void Ui::trackTouch(const Input& in) {
 bool Ui::tapped(const Area& area) const {
     return tap_ && startX_ >= area.x && startX_ < area.x + area.w && startY_ >= area.y &&
            startY_ < area.y + area.h;
+}
+
+static int step(const Input& in) {
+    return ((in.repeat & KeyDown) ? 1 : 0) - ((in.repeat & KeyUp) ? 1 : 0);
 }
 
 void Ui::updateSignOut(const Input& in) {
@@ -312,14 +337,52 @@ Action Ui::updateChat(const Input& in) {
         changeSetting(TelexRow);
     } else if ((in.down & KeyX) || tapped(kWriteArea)) {
         return Action::Keyboard;
+    } else if (isGroupKey(open_) && ((in.down & KeyR) || tapped(kMention))) {
+        mentionOpen_ = true;
+        peopleCursor_ = {};
+        session_.loadMembers(open_);
+        loadPeople();
     } else if ((in.down & KeyA) || tapped(kSend)) {
-        const std::string text = draftText();
-        if (text.find_first_not_of(" \n\t") == std::string::npos) return Action::None;
-        session_.send(open_, text);
+        const MessageText written = message();
+        if (written.text.find_first_not_of(" \n\t") == std::string::npos) return Action::None;
+        session_.send(open_, written.text, written.mentions);
         setTyped("");
         chatScroll_ = 0;
     }
     return Action::None;
+}
+
+void Ui::updateMention(const Input& in) {
+    constexpr int kPage = 4;
+    if ((in.down & KeyB) || tapped(kMentionBack)) {
+        mentionOpen_ = false;
+        return;
+    }
+    const int page = ((in.repeat & KeyR) ? kPage : 0) - ((in.repeat & KeyL) ? kPage : 0);
+    const int chosen = updateRows(in, peopleCursor_, int(people_.size()), page ? page : step(in));
+    if (chosen < 0) return;
+    drafts_[open_].mention(people_[chosen].id, people_[chosen].name);
+    mentionOpen_ = false;
+    invalidate();
+}
+
+// Moves and scrolls a list of rows. Returns the row that the user chooses, or -1.
+int Ui::updateRows(const Input& in, Cursor& cursor, int count, int move) {
+    if (count && move) {
+        cursor.row = std::clamp(cursor.row + move, 0, count - 1);
+        // Scroll until the row is in view.
+        const float rowTop = float(cursor.row * kRowHeight), rowBottom = rowTop + kRowHeight;
+        cursor.scroll = std::max(std::min(cursor.scroll, rowTop), rowBottom - kListHeight);
+    }
+    const float last = std::max(0.f, float(count * kRowHeight - kListHeight));
+    cursor.scroll = std::clamp(cursor.scroll - drag_, 0.f, last);
+
+    int chosen = -1;
+    if (tap_ && startY_ >= kTabHeight)
+        chosen = int((startY_ - kTabHeight + cursor.scroll) / kRowHeight);
+    else if (in.down & KeyA)
+        chosen = cursor.row;
+    return chosen < count ? chosen : -1;
 }
 
 void Ui::updateList(const Input& in, Gfx& g) {
@@ -333,23 +396,10 @@ void Ui::updateList(const Input& in, Gfx& g) {
         showTab(true, g);
 
     const int count = int(rows_.size());
-    const int move = ((in.repeat & KeyDown) ? 1 : 0) - ((in.repeat & KeyUp) ? 1 : 0);
-    if (count && move) {
-        selected_ = std::clamp(selected_ + move, 0, count - 1);
-        selectedKey_ = rows_[selected_].key;
-        // Scroll until the row is in view.
-        const float rowTop = float(selected_ * kRowHeight), rowBottom = rowTop + kRowHeight;
-        scroll_ = std::max(std::min(scroll_, rowTop), rowBottom - kListHeight);
-    }
-    const float last = std::max(0.f, float(count * kRowHeight - kListHeight));
-    scroll_ = std::clamp(scroll_ - drag_, 0.f, last);
-
-    int chosen = count;
-    if (tap_ && startY_ >= kTabHeight)
-        chosen = int((startY_ - kTabHeight + scroll_) / kRowHeight);
-    else if (in.down & KeyA)
-        chosen = selected_;
-    if (chosen >= count) return;
+    const int move = step(in);
+    const int chosen = updateRows(in, cursor_, count, move);
+    if (count && move) selectedKey_ = rows_[cursor_.row].key;
+    if (chosen < 0) return;
     selectedKey_ = rows_[chosen].key;
     openChat(selectedKey_);
     refresh(g);
@@ -358,9 +408,8 @@ void Ui::updateList(const Input& in, Gfx& g) {
 void Ui::showTab(bool contacts, Gfx& g) {
     if (contacts == contacts_) return;
     contacts_ = contacts;
-    selected_ = 0;
+    cursor_ = {};
     selectedKey_.clear();
-    scroll_ = 0;
     invalidate();
     refresh(g);
 }
@@ -428,6 +477,7 @@ void Ui::bottom(Gfx& g) {
         case View::SigningIn: drawSigningIn(g); break;
         case View::Stopped: drawStopped(g); break;
         case View::Chat: drawDraft(g); break;
+        case View::Mention: drawMention(g); break;
         case View::List: drawList(g); break;
     }
 }
@@ -511,9 +561,17 @@ void Ui::drawDraft(Gfx& g) {
     constexpr size_t kVisibleLines = 8;
     const Theme& c = colors();
     g.rect(0, 0, kBottomWidth, kTabHeight, c.surface);
-    g.text(10, 5, "Message", c.ink);
-    const std::string hint = "Up/Down: scroll";
-    g.text(kBottomWidth - 10 - widthOf(g, hint), 5, hint, c.gray);
+    std::string title = "Message";
+    if (draftMentions_ == 1) title += " with 1 mention";
+    if (draftMentions_ > 1) title += " with " + std::to_string(draftMentions_) + " mentions";
+    g.text(10, 5, title, c.ink);
+    if (isGroupKey(open_)) {
+        drawArea(g, kMention, c.line);
+        drawCentered(g, kMention.x, kMention.w, 5, "R  Mention", c.ink);
+    } else {
+        const std::string hint = "Up/Down: scroll";
+        g.text(kBottomWidth - 10 - widthOf(g, hint), 5, hint, c.gray);
+    }
 
     g.rect(8, 36, kBottomWidth - 16, 150, c.surface);
     if (draftLines_.empty()) g.text(16, 42, "Touch here or press X to write", c.gray);
@@ -527,11 +585,32 @@ void Ui::drawDraft(Gfx& g) {
     drawButton(g, kSend, "A  Send", true);
 }
 
+void Ui::drawMention(Gfx& g) {
+    const Theme& c = colors();
+    const auto top = [&](int row) { return rowArea(row).y - peopleCursor_.scroll; };
+    const int count = int(people_.size());
+    for (int i = 0; i < count; i++) {
+        const float y = top(i);
+        if (y <= kTabHeight - kRowHeight || y >= kScreenHeight) continue;
+        g.rect(0, y, kBottomWidth, kRowHeight - 1, i == peopleCursor_.row ? c.picked : c.surface);
+        g.text(12, y + 12, fit(g, readable("@" + people_[i].name), 296), c.ink);
+        if (i == 0) g.text(220, y + 12, "Everyone", c.gray);
+    }
+    if (!peopleStatus_.empty()) drawText(g, peopleStatus_, top(count) + 12, 2, c.gray);
+
+    // Last: it covers a row that is partly out of view.
+    g.rect(0, 0, kBottomWidth, kTabHeight, c.accent);
+    g.text(10, 5, "B  Back", c.onAccent);
+    drawCentered(g, 0, kBottomWidth, 5, "Mention", c.onAccent);
+    if (count * kRowHeight > kListHeight)
+        g.text(kBottomWidth - 10 - widthOf(g, "L/R: page"), 5, "L/R: page", c.softOnAccent);
+}
+
 void Ui::drawList(Gfx& g) {
     for (int i = 0; i < int(rows_.size()); i++) {
-        const float y = rowArea(i).y - scroll_;
+        const float y = rowArea(i).y - cursor_.scroll;
         if (y > kTabHeight - kRowHeight && y < kScreenHeight)
-            drawRow(g, rows_[i], y, i == selected_);
+            drawRow(g, rows_[i], y, i == cursor_.row);
     }
     if (rows_.empty())
         drawText(g, contacts_ ? "Loading contacts..." : "No chats yet. Press R for your contacts.",
@@ -551,7 +630,8 @@ void Ui::drawRow(Gfx& g, const ThreadRow& row, float y, bool selected) {
 
     float badge = 0;
     if (row.unread) {
-        const std::string count = row.unread > 99 ? "99+" : std::to_string(row.unread);
+        std::string count = row.unread > 99 ? "99+" : std::to_string(row.unread);
+        if (row.mentioned) count = "@ " + count;
         badge = widthOf(g, count) + 10;
         g.rect(kRight - badge, y + 22, badge, 16, c.alert);
         g.text(kRight - badge + 5, y + 21, count, c.onAlert);

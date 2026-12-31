@@ -39,13 +39,13 @@ public:
     void bottom(Gfx& g);
 
     // The text that the user writes, before the Telex conversion.
-    const std::string& typed() { return drafts_[open_]; }
+    const std::string& typed() { return drafts_[open_].typed; }
 
     void setTyped(const std::string& text);
 
 private:
     // What the bottom screen shows.
-    enum class View { SignOut, Settings, SigningIn, Stopped, Chat, List };
+    enum class View { SignOut, Settings, SigningIn, Stopped, Chat, Mention, List };
 
     enum SettingsRow { TelexRow, ThemeRow, SignOutRow, SettingsRowCount };
 
@@ -64,7 +64,14 @@ private:
         uint32_t color;
     };
 
+    // The place in a list.
+    struct Cursor {
+        int row = 0;
+        float scroll = 0;
+    };
+
     static const Area kSignOut, kCancel, kRetry, kBack, kTelex, kSend, kWriteArea;
+    static const Area kMention, kMentionBack;
     static Area rowArea(int row);
     static Area tabArea(int tab);
 
@@ -74,7 +81,7 @@ private:
 
     void openChat(const std::string& key);
     void showSettings(bool show);
-    std::string draftText();
+    MessageText message();  // the draft, ready to send
 
     // Copies of the session's data. They change only when something is new.
     void invalidate() { seen_ = 0; }
@@ -82,6 +89,7 @@ private:
     void refresh(Gfx& g);
     void loadQr(Gfx& g);
     void loadRows();
+    void loadPeople();
     void layoutChat(Gfx& g);
     void addDay(Gfx& g, int64_t day);
     void addBubble(Gfx& g, const Bubble& b);
@@ -94,7 +102,9 @@ private:
     void changeSetting(int row);
     void updateStopped(const Input& in);
     Action updateChat(const Input& in);
+    void updateMention(const Input& in);
     void updateList(const Input& in, Gfx& g);
+    int updateRows(const Input& in, Cursor& cursor, int count, int move);
     void showTab(bool contacts, Gfx& g);
 
     // Top screen
@@ -106,6 +116,7 @@ private:
     void drawSigningIn(Gfx& g);
     void drawStopped(Gfx& g);
     void drawDraft(Gfx& g);
+    void drawMention(Gfx& g);
     void drawList(Gfx& g);
     void drawRow(Gfx& g, const ThreadRow& row, float y, bool selected);
     void drawTabs(Gfx& g);
@@ -129,9 +140,8 @@ private:
     // Lists
     bool contacts_ = false;
     std::vector<ThreadRow> rows_;
-    int selected_ = 0;
+    Cursor cursor_;
     std::string selectedKey_;
-    float scroll_ = 0;
 
     // Chat
     std::string open_, title_;  // open_: key of the chat, "" for the lists
@@ -139,8 +149,15 @@ private:
     std::vector<Box> boxes_;
     float height_ = 0;
     float chatScroll_ = 0;  // distance from the newest message
-    std::map<std::string, std::string> drafts_;
+    std::map<std::string, Draft> drafts_;
     std::vector<std::string> draftLines_;
+    size_t draftMentions_ = 0;
+
+    // The list of people to mention
+    bool mentionOpen_ = false;
+    std::vector<Contact> people_;  // the first one is @All
+    std::string peopleStatus_;     // below the list
+    Cursor peopleCursor_;
 
     // Touch
     bool touching_ = false, dragged_ = false, tap_ = false;

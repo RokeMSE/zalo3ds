@@ -439,6 +439,18 @@ Result Client::friends(std::vector<Contact>& out) {
     return Result::Ok;
 }
 
+// Gives an object with the details of each group under its id.
+Result Client::groupDetails(const std::vector<std::string>& ids, Json& out) {
+    Json wanted = Json::object();
+    for (auto& id : ids)
+        wanted[id] = 0;
+    Json reply;
+    const Result r =
+        call("group", "/api/group/getmg-v2", {{"gridVerMap", dumpJson(wanted)}}, true, reply);
+    if (r == Result::Ok) out = at(reply, "gridInfoMap");
+    return r;
+}
+
 Result Client::groups(std::vector<Contact>& out) {
     constexpr size_t kBatch = 50;  // small replies: a group carries its member list
     Json list;
@@ -451,15 +463,10 @@ Result Client::groups(std::vector<Contact>& out) {
             ids.push_back(group.key());
 
     for (size_t start = 0; start < ids.size(); start += kBatch) {
-        Json wanted = Json::object();
         const size_t end = std::min(ids.size(), start + kBatch);
-        for (size_t i = start; i < end; i++)
-            wanted[ids[i]] = 0;
-        const Json params{{"gridVerMap", dumpJson(wanted)}};
-        Json details;
-        r = call("group", "/api/group/getmg-v2", params, true, details);
+        Json groups;
+        r = groupDetails({ids.begin() + start, ids.begin() + end}, groups);
         if (r != Result::Ok) return r;
-        const Json& groups = at(details, "gridInfoMap");
         if (!groups.is_object()) continue;
         for (auto& [id, group] : groups.items())
             out.push_back({id, jsonText(group, "name"), true});
@@ -467,7 +474,57 @@ Result Client::groups(std::vector<Contact>& out) {
     return Result::Ok;
 }
 
-Result Client::sendText(const Contact& to, const std::string& text, std::string& msgId) {
+// The name that a person chose. The other one can be the user's private name for them.
+static std::string publicName(const Json& person, const char* otherName) {
+    const std::string name = jsonText(person, "zaloName");
+    return name.empty() ? jsonText(person, otherName) : name;
+}
+
+Result Client::members(const std::string& groupId, std::vector<Contact>& out) {
+    // Each batch stops the messages for a moment, and nobody scrolls through thousands.
+    constexpr size_t kMaxMembers = 300, kBatch = 50;
+    Json details;
+    Result r = groupDetails({groupId}, details);
+    if (r != Result::Ok) return r;
+    const Json& group = at(details, groupId.c_str());
+
+    std::map<std::string, std::string> names;  // by id; "" if not known yet
+    const Json &versions = at(group, "memVerList"), &ids = at(group, "memberIds"),
+               &current = at(group, "currentMems");
+    if (current.is_array())
+        for (auto& person : current)
+            names[jsonText(person, "id")] = publicName(person, "dName");
+    for (const Json* list : {&versions, &ids}) {
+        if (!list->is_array()) continue;
+        for (auto& entry : *list) {
+            const std::string id = asText(entry);  // "id_version" in memVerList
+            if (names.size() < kMaxMembers) names.emplace(id.substr(0, id.find('_')), "");
+        }
+    }
+    names.erase("");
+    names.erase(uid);
+
+    std::vector<std::string> unknown;
+    for (auto& [id, name] : names)
+        if (name.empty()) unknown.push_back(id + "_0");
+    for (size_t start = 0; start < unknown.size() && r == Result::Ok; start += kBatch) {
+        const size_t end = std::min(unknown.size(), start + kBatch);
+        const std::vector<std::string> batch(unknown.begin() + start, unknown.begin() + end);
+        Json reply;
+        r = call("profile", "/api/social/group/members", {{"friend_pversion_map", batch}}, false,
+                 reply);
+        const Json& profiles = at(reply, "profiles");
+        if (!profiles.is_object()) continue;
+        for (auto& [id, person] : profiles.items())
+            if (names.count(id)) names[id] = publicName(person, "displayName");
+    }
+    for (auto& [id, name] : names)
+        if (!name.empty()) out.push_back({id, name, false});
+    return r;
+}
+
+Result Client::sendText(const Contact& to, const std::string& text,
+                        const std::vector<Mention>& mentions, std::string& msgId) {
     Json params{{"message", text}, {"clientId", nowMs()}, {"ttl", 0}};
     if (to.group) {
         params["grid"] = to.id;
@@ -476,9 +533,19 @@ Result Client::sendText(const Contact& to, const std::string& text, std::string&
         params["toid"] = to.id;
         params["imei"] = imei_;
     }
+    const char* path = to.group ? "/api/group/sendmsg" : "/api/message/sms";
+    if (to.group && !mentions.empty()) {
+        path = "/api/group/mention";
+        Json list = Json::array();
+        for (auto& mention : mentions)
+            list.push_back({{"pos", mention.start},
+                            {"len", mention.length},
+                            {"uid", mention.id},
+                            {"type", mention.id == kEveryone ? 1 : 0}});
+        params["mentionInfo"] = dumpJson(list);
+    }
     Json reply;
-    const Result r =
-        callChat(to.group, to.group ? "/api/group/sendmsg" : "/api/message/sms", params, reply);
+    const Result r = callChat(to.group, path, params, reply);
     if (r == Result::Ok) msgId = jsonText(reply, "msgId");
     return r;
 }
@@ -635,6 +702,14 @@ static std::string describe(const std::string& type, const Json& content) {
     return text;
 }
 
+static bool isMentioned(const Json& mentions, const std::string& uid) {
+    if (!mentions.is_array()) return false;
+    return std::any_of(mentions.begin(), mentions.end(), [&](const Json& mention) {
+        const std::string id = jsonText(mention, "uid");
+        return id == kEveryone || (!uid.empty() && id == uid);
+    });
+}
+
 bool Client::parseMessage(const Json& m, bool group, const std::string& uid, Message& out) {
     if (!m.is_object()) return false;
     out.id = jsonText(m, "msgId");
@@ -651,6 +726,7 @@ bool Client::parseMessage(const Json& m, bool group, const std::string& uid, Mes
     out.ts = asInt(at(m, "ts"));
     out.text = describe(out.type, at(m, "content"));
     out.quote = jsonText(at(m, "quote"), "msg");
+    out.mentionsMe = group && !out.self && isMentioned(at(m, "mentions"), uid);
     return !out.id.empty() && !out.thread.empty();
 }
 

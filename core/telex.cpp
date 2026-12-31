@@ -354,4 +354,22 @@ std::string composeVietnamese(const std::string& utf8) {
         if (out.empty() || !combine(out.back(), c)) out.push_back(c);
     return encode(out);
 }
+
+std::string plainLetters(const std::string& utf8) {
+    static const char kPlain[] = "aaaeeiooouuy";  // in the order of Base
+    constexpr unsigned kCapitalD = 0x110, kSmallD = 0x111;
+
+    std::string out;
+    for (unsigned c : decode(composeVietnamese(utf8))) {
+        Vowel v;
+        if (findVowel(c, v))
+            c = v.capital ? kPlain[v.base] - 32 : kPlain[v.base];
+        else if (c == kCapitalD || c == kSmallD)
+            c = c == kCapitalD ? 'D' : 'd';
+        const bool doubleSpace = c == ' ' && (out.empty() || out.back() == ' ');
+        if (c >= ' ' && c < 127 && !doubleSpace) out += char(c);
+    }
+    if (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
 }  // namespace zl
