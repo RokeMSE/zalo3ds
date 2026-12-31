@@ -2,6 +2,7 @@
 // Usage: shot <font.ttf> <port> <ca.pem> <session.json> <out folder>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <thread>
 
@@ -144,7 +145,10 @@ int main(int argc, char** argv) {
     };
     const auto shot = [&](const std::string& name) { saveShot(ui, g, out + "/" + name + ".png"); };
     const auto waitFor = [&](std::function<bool()> condition) {
-        if (!until(condition)) puts("A condition took too long");
+        if (!until(condition)) {
+            fputs("The mock server took too long\n", stderr);
+            std::_Exit(1);  // the network thread still runs
+        }
         sleepMs(200);
         press(0);
     };
@@ -166,32 +170,41 @@ int main(int argc, char** argv) {
     ui.setTyped("Tooi ddi nhes! Hejn 8h owr Hoof Con Ruaf. DDuwfng queen mang theo aos khoacs");
     press(0);
     shot("4-write");
+
+    press(KeyR);
+    waitFor([&] { return !session.members("gg900").loading; });
+    press(KeyDown);
+    shot("5-mention");
+    press(KeyA);
+    press(KeyR);
+    press(KeyA);
+    shot("6-mentioned");
     press(KeyA);
     waitFor([&] { return !session.bubbles("gg900").back().pending; });
-    shot("5-sent");
+    shot("7-sent");
 
     press(KeySelect);
-    shot("6-settings");
+    shot("8-settings");
     press(KeyDown);
     for (const char* theme : {"green", "pink", "dark"}) {
         press(KeyA);
         press(KeySelect);
-        shot(std::string("7-theme-") + theme);
+        shot(std::string("9-theme-") + theme);
         press(KeySelect);
         press(KeyDown);
     }
-    shot("8-settings-dark");
+    shot("10-settings-dark");
     press(KeyA);  // back to the first theme
     press(KeyDown);
     press(KeyA);
-    shot("9-signout");
+    shot("11-signout");
     press(KeyB);       // cancel
     press(KeySelect);  // close the settings
     press(KeyB);       // leave the chat
 
     session.send("u777", "/kick");
     waitFor([&] { return session.phase() == Phase::TakenOver; });
-    shot("10-taken");
+    shot("12-taken");
     session.stop();
     network.join();
 }

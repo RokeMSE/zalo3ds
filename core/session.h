@@ -17,12 +17,20 @@ struct ThreadRow {
     int64_t ts = 0;
     int unread = 0;
     bool group = false;
+    bool mentioned = false;  // an unread message mentions the user
 };
 
 struct Bubble {
     std::string id, sender, text, quote;
     int64_t ts = 0;
     bool self = false, recalled = false, pending = false, failed = false;
+    bool mentionsMe = false;
+};
+
+struct MemberList {
+    std::vector<Contact> people;  // by name, without the user
+    bool loading = false, failed = false;
+    int64_t loadedAt = 0;
 };
 
 // The key of a chat is "g" and the group id, or "u" and the user id.
@@ -49,8 +57,10 @@ public:
     std::vector<ThreadRow> contacts();  // by name
     std::vector<Bubble> bubbles(const std::string& key);
     std::string nameOf(const std::string& key);
-    void setOpen(const std::string& key);  // "" when no chat is open. Sends read receipts.
-    void send(const std::string& key, const std::string& text);
+    void setOpen(const std::string& key);      // "" when no chat is open. Sends read receipts.
+    void loadMembers(const std::string& key);  // of a group; members() has them later
+    MemberList members(const std::string& key);
+    void send(const std::string& key, const std::string& text, std::vector<Mention> mentions = {});
     void retry();  // after TakenOver or Failed
     void logout();
 
@@ -59,14 +69,17 @@ private:
         Contact who;
         std::vector<Bubble> items;
         int unread = 0;
+        bool mentioned = false;
         int64_t ts = 0;
     };
 
     struct Command {
-        enum Kind { Send, Seen } kind;
+        enum Kind { Send, Seen, Members } kind;
 
-        std::string key, text, localId;  // Send
-        std::vector<Message> seen;       // Seen
+        std::string key;
+        std::string text = "", localId = "";  // Send
+        std::vector<Mention> mentions = {};   // Send
+        std::vector<Message> seen = {};       // Seen
     };
 
     // Worker thread
@@ -76,6 +89,7 @@ private:
     void loadContacts(bool groups);
     bool runCommands();
     void deliver(const Command& command);
+    void fetchMembers(const std::string& key);
     void save();
     void set(Phase phase, const std::string& status);
     void pause(int ms);
@@ -102,6 +116,7 @@ private:
     int localId_ = 0;
     std::map<std::string, Thread> threads_;
     std::map<std::string, Contact> contacts_;
+    std::map<std::string, MemberList> members_;
     std::map<std::string, std::vector<Message>> unseen_;
     std::deque<Command> commands_;
     bool retry_ = false, logout_ = false;

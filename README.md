@@ -36,7 +36,8 @@ picture for the HOME menu again.
 | Screen | Keys |
 | --- | --- |
 | Lists | Up/Down select, A open, L chats, R contacts |
-| Chat | Up/Down scroll, X write, A send, B back, Y Telex on/off |
+| Chat | Up/Down scroll, X write, A send, B back, Y Telex on/off, R mention (groups) |
+| Mention | Up/Down select, L/R page, A add, B back |
 | Settings | Up/Down select, A change, B back |
 | Everywhere | SELECT settings, START exit |
 
@@ -46,10 +47,15 @@ Touch works for all of these. The settings are on the bottom screen: Telex, the 
 Type in Telex on the system keyboard (`tieengs Vieetj`). The app converts the text
 when the keyboard closes and shows it before you send it. Turn Telex off for English.
 
+In a group, R adds `@All` or a member at the end of the text. The system keyboard shows
+the name without Vietnamese marks; do not change it there, or it becomes normal text. The
+line above the text counts the mentions. The list has up to 300 members.
+
 ## What works
 
 QR login, saved session, friends and groups, recent messages, live messages, sending
-text, read receipts, recalled messages, quotes, and automatic reconnect.
+text, mentions, read receipts, recalled messages, quotes, and automatic reconnect. A
+message that mentions you has a bar at its left side, and an `@` in the list of chats.
 
 Photos, stickers, voice messages and files show as labels such as `[Photo]`. There are
 no calls, no sending of media, and no history beyond what Zalo Web sends at the start.
@@ -62,6 +68,7 @@ no calls, no sending of media, and no history beyond what Zalo Web sends at the 
 | `core/http` | HTTPS with cookies, WebSocket |
 | `core/zalo` | Login, API calls, socket events |
 | `core/session` | Worker thread, reconnect, chat store |
+| `core/mention` | The text that the user writes, with its mentions |
 | `core/telex` | Telex and composition of Vietnamese letters |
 | `ui/ui` | The screens, without platform code |
 | `ui/text`, `ui/qr`, `ui/settings` | Text layout, QR image, settings and colours |

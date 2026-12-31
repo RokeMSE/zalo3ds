@@ -179,16 +179,17 @@ bool Session::runCommands() {
             command = std::move(commands_.front());
             commands_.pop_front();
         }
-        if (command.kind == Command::Seen)
-            client_.sendSeen(command.seen);
-        else
-            deliver(command);
+        switch (command.kind) {
+            case Command::Send: deliver(command); break;
+            case Command::Seen: client_.sendSeen(command.seen); break;
+            case Command::Members: fetchMembers(command.key); break;
+        }
     }
 }
 
 void Session::deliver(const Command& command) {
     std::string id;
-    const Result r = client_.sendText(contactOf(command.key), command.text, id);
+    const Result r = client_.sendText(contactOf(command.key), command.text, command.mentions, id);
 
     Guard guard(lock_);
     auto& items = threads_[command.key].items;
@@ -206,6 +207,22 @@ void Session::deliver(const Command& command) {
         if (!id.empty()) local->id = id;
     }
     if (r != Result::Ok) status_ = "Not sent: " + client_.error;
+    revision_++;
+}
+
+void Session::fetchMembers(const std::string& key) {
+    std::vector<Contact> people;
+    const Result r = client_.members(contactOf(key).id, people);
+    for (auto& person : people)
+        person.name = composeVietnamese(person.name);
+    std::sort(people.begin(), people.end(), [](auto& a, auto& b) { return a.name < b.name; });
+
+    Guard guard(lock_);
+    MemberList& list = members_[key];
+    list.loading = false;
+    list.failed = r != Result::Ok;
+    if (r == Result::Ok) list.loadedAt = nowMs();
+    if (!people.empty()) list.people = std::move(people);
     revision_++;
 }
 
@@ -251,6 +268,7 @@ void Session::onMessage(const Message& m, bool history) {
     b.quote = composeVietnamese(m.quote);
     b.ts = m.ts;
     b.self = m.self;
+    b.mentionsMe = m.mentionsMe;
     auto position = t.items.end();
     while (position != t.items.begin() && (position - 1)->ts > b.ts)
         --position;
@@ -262,10 +280,12 @@ void Session::onMessage(const Message& m, bool history) {
         auto& unseen = unseen_[key];
         unseen.push_back(m);
         if (unseen.size() > kMaxUnseen) unseen.erase(unseen.begin());
-        if (open_ == key)
+        if (open_ == key) {
             queueSeen(key);
-        else
+        } else {
             t.unread++;
+            t.mentioned |= m.mentionsMe;
+        }
     }
     revision_++;
 }
@@ -293,7 +313,9 @@ Session::Thread& Session::thread(const std::string& key) {
 void Session::queueSeen(const std::string& key) {
     const auto unseen = unseen_.find(key);
     if (unseen == unseen_.end()) return;
-    commands_.push_back({Command::Seen, "", "", "", std::move(unseen->second)});
+    Command command{Command::Seen, key};
+    command.seen = std::move(unseen->second);
+    commands_.push_back(std::move(command));
     unseen_.erase(unseen);
 }
 
@@ -301,6 +323,7 @@ void Session::clearAccount() {
     logout_ = false;
     threads_.clear();
     contacts_.clear();
+    members_.clear();
     unseen_.clear();
     commands_.clear();
     open_.clear();
@@ -343,7 +366,8 @@ std::vector<ThreadRow> Session::threads() {
     for (auto& [key, t] : threads_) {
         if (t.items.empty()) continue;
         const std::string preview = previewOf(t.items.back(), t.who.group);
-        rows.push_back({key, displayName(t.who), preview, t.ts, t.unread, t.who.group});
+        rows.push_back(
+            {key, displayName(t.who), preview, t.ts, t.unread, t.who.group, t.mentioned});
     }
     std::sort(rows.begin(), rows.end(), [](auto& a, auto& b) { return a.ts > b.ts; });
     return rows;
@@ -379,12 +403,33 @@ void Session::setOpen(const std::string& key) {
     Guard guard(lock_);
     open_ = key;
     const auto t = threads_.find(key);
-    if (t != threads_.end()) t->second.unread = 0;
+    if (t != threads_.end()) {
+        t->second.unread = 0;
+        t->second.mentioned = false;
+    }
     queueSeen(key);
     revision_++;
 }
 
-void Session::send(const std::string& key, const std::string& text) {
+void Session::loadMembers(const std::string& key) {
+    constexpr int64_t kKeepMs = 10 * 60000;
+    if (key.size() < 2 || !isGroupKey(key)) return;
+    Guard guard(lock_);
+    MemberList& list = members_[key];
+    const bool fresh = list.loadedAt && nowMs() - list.loadedAt < kKeepMs;
+    if (list.loading || fresh) return;
+    list.loading = true;
+    commands_.push_back({Command::Members, key});
+    revision_++;
+}
+
+MemberList Session::members(const std::string& key) {
+    Guard guard(lock_);
+    const auto list = members_.find(key);
+    return list == members_.end() ? MemberList{} : list->second;
+}
+
+void Session::send(const std::string& key, const std::string& text, std::vector<Mention> mentions) {
     if (key.size() < 2 || text.empty()) return;
     Guard guard(lock_);
     Bubble b;
@@ -395,7 +440,7 @@ void Session::send(const std::string& key, const std::string& text) {
     Thread& t = thread(key);
     t.items.push_back(b);
     t.ts = b.ts;
-    commands_.push_back({Command::Send, key, text, b.id, {}});
+    commands_.push_back({Command::Send, key, text, b.id, std::move(mentions)});
     revision_++;
 }
 
