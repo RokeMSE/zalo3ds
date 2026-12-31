@@ -62,8 +62,8 @@ jobs:
           unzip -q ctrtool.zip
           chmod +x makerom ctrtool
           pwd >> "$GITHUB_PATH"
-      - run: ./make-cia.sh
-      - run: ./check-cia.sh
+      - run: sh make-cia.sh
+      - run: sh check-cia.sh
       - uses: actions/upload-artifact@v4
         with:
           name: zalo3ds-cia
