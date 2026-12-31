@@ -1,4 +1,8 @@
 # zalo3ds
+<p align="center">
+  <img src="icon.png" alt="Image description" width="100">
+</p>
+
 
 An unofficial, standalone Zalo client for the New Nintendo 3DS. The console talks to
 Zalo directly. There is no bridge server.
