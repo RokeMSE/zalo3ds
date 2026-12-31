@@ -25,7 +25,7 @@ all: $(TARGET).3dsx
 
 cia: $(TARGET).cia
 $(TARGET).cia: $(TARGET).3dsx platform/3ds/app.rsf platform/3ds/banner.bnr make-cia.sh
-	./make-cia.sh
+	sh make-cia.sh
 
 $(TARGET).3dsx: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).smdh $(wildcard romfs/*)
 	3dsxtool $< $@ --smdh=$(OUT)/$(TARGET).smdh --romfs=romfs
