@@ -483,14 +483,16 @@ void Ui::drawSigningIn(Gfx& g) {
     const Theme& c = colors();
     drawText(g, status_, 24, 4, c.ink);
     if (phase_ == Phase::ShowQr)
-        drawText(g,
-                 "1. Open Zalo on your phone.\n"
-                 "2. Tap the QR icon at the top.\n"
-                 "3. Scan the top screen.\n"
-                 "4. Confirm the sign-in.\n\n"
-                 "*Unofficial client: Zalo can lock accounts that use one. Use at your own risk."
-                 "If you lose access, remove this device from Zalo on your phone to regain access to your account.",
-                 58, 9, c.gray);
+        drawText(
+            g,
+            "1. Open Zalo on your phone.\n"
+            "2. Tap the QR icon at the top.\n"
+            "3. Scan the top screen.\n"
+            "4. Confirm the sign-in.\n\n"
+            "*Unofficial client: Zalo can lock accounts that use one. Use at your own risk. "
+            "If you lose access, remove this device from Zalo on your phone to regain access to "
+            "your account.",
+            58, 9, c.gray);
     drawText(g, "START: exit", 214, 1, c.gray);
 }
 

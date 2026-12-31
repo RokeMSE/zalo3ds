@@ -109,14 +109,13 @@ void drawFrame(Ui& ui, Screen& screen, C3D_RenderTarget* top, C3D_RenderTarget* 
 // ---- Input ------------------------------------------------------------------
 
 unsigned toKeys(u32 pressed) {
+    // KEY_UP and KEY_DOWN stand for the D-pad, the Circle Pad and the C-stick together.
     static const struct {
         u32 hid;
         Key key;
     } kKeys[] = {
-        {KEY_A, KeyA},           {KEY_B, KeyB},         {KEY_X, KeyX},
-        {KEY_Y, KeyY},           {KEY_UP, KeyUp},  // D-pad, Circle Pad and C-stick use KEY_UP
-                                                   // together
-        {KEY_DOWN, KeyDown},     {KEY_L, KeyL},         {KEY_R, KeyR},
+        {KEY_A, KeyA},           {KEY_B, KeyB},         {KEY_X, KeyX},   {KEY_Y, KeyY},
+        {KEY_L, KeyL},           {KEY_R, KeyR},         {KEY_UP, KeyUp}, {KEY_DOWN, KeyDown},
         {KEY_SELECT, KeySelect}, {KEY_START, KeyStart},
     };
 
