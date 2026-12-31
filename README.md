@@ -3,7 +3,7 @@
 An unofficial, standalone Zalo client for the New Nintendo 3DS. The console talks to
 Zalo directly. There is no bridge server.
 
-**Zalo can lock accounts that use unofficial clients. Test with a spare account.**
+**Zalo can lock accounts that use unofficial clients. USE THIS AT YOUR OWN RISK.**
 This project has no connection with Zalo, VNG or Nintendo.
 
 ## Status
