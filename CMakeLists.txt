@@ -22,9 +22,9 @@ add_library(core STATIC ${CORE})
 target_compile_options(core PRIVATE -Wall -Wextra)
 target_link_libraries(core PUBLIC CURL::libcurl ZLIB::ZLIB mbedcrypto Threads::Threads)
 
-add_executable(tests tests/test.cpp)
+file(GLOB UI ui/*.cpp)
+add_executable(tests tests/test.cpp ${UI})
 target_link_libraries(tests core)
 
-file(GLOB UI ui/*.cpp)
 add_executable(shot host/shot.cpp ${UI})
 target_link_libraries(shot core)

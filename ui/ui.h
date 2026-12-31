@@ -20,10 +20,14 @@ enum Key {
     KeyR = 1 << 7,
     KeySelect = 1 << 8,
     KeyStart = 1 << 9,
+    // The Circle Pad as buttons. Up and Down are the D-pad only.
+    KeyCircleUp = 1 << 10,
+    KeyCircleDown = 1 << 11,
 };
 
 struct Input {
     unsigned down = 0, repeat = 0;  // Key bits
+    float circle = 0;               // the Circle Pad, from -1 (down) to 1 (up)
     bool touching = false;
     int x = 0, y = 0;
 };
@@ -64,6 +68,12 @@ private:
         uint32_t color;
     };
 
+    // Where a message starts in the chat.
+    struct Place {
+        std::string id;
+        float y;
+    };
+
     // The place in a list.
     struct Cursor {
         int row = 0;
@@ -93,6 +103,7 @@ private:
     void layoutChat(Gfx& g);
     void addDay(Gfx& g, int64_t day);
     void addBubble(Gfx& g, const Bubble& b);
+    void keepPlace(const std::vector<Place>& before, float viewTop);
 
     // Input
     void trackTouch(const Input& in);
@@ -147,8 +158,10 @@ private:
     std::string open_, title_;  // open_: key of the chat, "" for the lists
     std::vector<Label> labels_;
     std::vector<Box> boxes_;
+    std::vector<Place> places_;
     float height_ = 0;
-    float chatScroll_ = 0;  // distance from the newest message
+    float chatScroll_ = 0;   // distance from the newest message
+    bool newBelow_ = false;  // a message came while the user reads older ones
     std::map<std::string, Draft> drafts_;
     std::vector<std::string> draftLines_;
     size_t draftMentions_ = 0;

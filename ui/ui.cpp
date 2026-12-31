@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <ctime>
 
@@ -93,6 +94,8 @@ void Ui::openChat(const std::string& key) {
     open_ = key;
     mentionOpen_ = false;
     chatScroll_ = 0;
+    newBelow_ = false;
+    places_.clear();
     session_.setOpen(key);
 }
 
@@ -159,6 +162,9 @@ void Ui::loadPeople() {
 // ---- Chat layout ------------------------------------------------------------
 
 void Ui::layoutChat(Gfx& g) {
+    const std::vector<Place> before = std::move(places_);
+    const float viewTop = height_ - kPageHeight - chatScroll_;
+    places_.clear();
     labels_.clear();
     boxes_.clear();
     height_ = 6;
@@ -180,7 +186,12 @@ void Ui::layoutChat(Gfx& g) {
             height_ += kLine;
         }
         previous = &b;
+        places_.push_back({b.id, height_});
         addBubble(g, b);
+    }
+    if (chatScroll_ > 0 && !before.empty() && !places_.empty()) {
+        keepPlace(before, viewTop);
+        if (before.back().id != places_.back().id && !bubbles.back().self) newBelow_ = true;
     }
 
     const MessageText written = message();
@@ -188,6 +199,19 @@ void Ui::layoutChat(Gfx& g) {
     draftMentions_ = written.mentions.size();
     draftLines_.clear();
     if (!draft.empty()) draftLines_ = wrap(g, draft, 288, 200);
+}
+
+// Messages can come and go above and below. Leaves the ones that the user reads where they are.
+void Ui::keepPlace(const std::vector<Place>& before, float viewTop) {
+    auto old = std::find_if(before.begin(), before.end(), [&](auto& p) { return p.y >= viewTop; });
+    if (old == before.end()) --old;  // one long message fills the screen
+    for (; old != before.end(); ++old) {
+        const auto now =
+            std::find_if(places_.begin(), places_.end(), [&](auto& p) { return p.id == old->id; });
+        if (now == places_.end()) continue;
+        chatScroll_ = height_ - kPageHeight - (viewTop + now->y - old->y);
+        return;
+    }
 }
 
 void Ui::addDay(Gfx& g, int64_t day) {
@@ -280,7 +304,8 @@ bool Ui::tapped(const Area& area) const {
 }
 
 static int step(const Input& in) {
-    return ((in.repeat & KeyDown) ? 1 : 0) - ((in.repeat & KeyUp) ? 1 : 0);
+    return (in.repeat & (KeyDown | KeyCircleDown) ? 1 : 0) -
+           (in.repeat & (KeyUp | KeyCircleUp) ? 1 : 0);
 }
 
 void Ui::updateSignOut(const Input& in) {
@@ -297,8 +322,7 @@ void Ui::updateSignOut(const Input& in) {
 }
 
 void Ui::updateSettings(const Input& in) {
-    if (in.repeat & KeyDown) settingsRow_ = std::min(settingsRow_ + 1, SettingsRowCount - 1);
-    if (in.repeat & KeyUp) settingsRow_ = std::max(settingsRow_ - 1, 0);
+    settingsRow_ = std::clamp(settingsRow_ + step(in), 0, SettingsRowCount - 1);
     if ((in.down & KeyB) || tapped(kBack)) {
         showSettings(false);
         return;
@@ -326,10 +350,14 @@ void Ui::updateStopped(const Input& in) {
 
 Action Ui::updateChat(const Input& in) {
     constexpr float kScrollStep = 2 * kLine;
+    constexpr float kCircleSpeed = 16;  // pixels in a frame, with the pad at its edge
     const float oldest = std::max(0.f, height_ - kPageHeight);
     if (in.repeat & KeyUp) chatScroll_ += kScrollStep;
     if (in.repeat & KeyDown) chatScroll_ -= kScrollStep;
+    // The square makes small movements slow and exact.
+    chatScroll_ += kCircleSpeed * in.circle * std::abs(in.circle);
     chatScroll_ = std::clamp(chatScroll_ + drag_, 0.f, oldest);
+    if (chatScroll_ == 0) newBelow_ = false;
 
     if ((in.down & KeyB) || tapped(kBack)) {
         openChat("");
@@ -433,7 +461,7 @@ void Ui::top(Gfx& g) {
 void Ui::drawTitle(Gfx& g) {
     const Theme& c = colors();
     g.rect(0, 0, kTopWidth, kScreenHeight, c.accent);
-    drawCentered(g, 0, kTopWidth, 88, "Zalo client for New 3DS (unofficial...duh)", c.onAccent);
+    drawCentered(g, 0, kTopWidth, 88, "Zalo client for 3DS (unofficial...duh)", c.onAccent);
     float y = 116;
     for (auto& line : wrap(g, status_, 340, 4)) {
         drawCentered(g, 0, kTopWidth, y, line, c.softOnAccent);
@@ -448,7 +476,7 @@ void Ui::drawMessages(Gfx& g) {
     g.rect(0, 0, kTopWidth, kScreenHeight, c.paper);
     // A short chat starts below the title. A long one ends at the bottom.
     const float shift =
-        height_ < kPageHeight ? kTitleHeight : kScreenHeight - height_ + chatScroll_;
+        height_ < kPageHeight ? kTitleHeight : kScreenHeight - height_ + std::round(chatScroll_);
     for (auto& box : boxes_) {
         Area area = box.area;
         area.y += shift;
@@ -460,6 +488,11 @@ void Ui::drawMessages(Gfx& g) {
         if (y < kScreenHeight && y > 4) g.text(label.x, y, label.text, label.color);
     }
     if (labels_.empty()) g.text(12, 34, "No messages here yet.", c.gray);
+    if (newBelow_) {
+        const Area notice{(kTopWidth - 150) / 2, kScreenHeight - 24, 150, 20};
+        drawArea(g, notice, c.accent);
+        drawCentered(g, notice.x, notice.w, notice.y + 1, "New message below", c.onAccent);
+    }
 
     g.rect(0, 0, kTopWidth, kTitleHeight, c.accent);
     g.text(10, 3, fit(g, title_, 300), c.onAccent);

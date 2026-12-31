@@ -1,6 +1,6 @@
 # zalo3ds
 
-An unofficial, standalone Zalo client for the New Nintendo 3DS. The console talks to
+An unofficial, standalone Zalo client for the Nintendo 3DS, old and new. The console talks to
 Zalo directly. There is no bridge server.
 
 **Zalo can lock accounts that use unofficial clients. Test with a spare account.**
@@ -36,7 +36,7 @@ picture for the HOME menu again.
 | Screen | Keys |
 | --- | --- |
 | Lists | Up/Down select, A open, L chats, R contacts |
-| Chat | Up/Down scroll, X write, A send, B back, Y Telex on/off, R mention (groups) |
+| Chat | D-pad, Circle Pad or stylus scroll, X write, A send, B back, Y Telex on/off, R mention (groups) |
 | Mention | Up/Down select, L/R page, A add, B back |
 | Settings | Up/Down select, A change, B back |
 | Everywhere | SELECT settings, START exit |
@@ -78,8 +78,8 @@ no calls, no sending of media, and no history beyond what Zalo Web sends at the 
 `./tests/run.sh` builds and runs the tests on Linux. `./tests/shots.sh <NotoSans-Regular.ttf>`
 then draws each screen into `build/test/shots`. `.clang-format` has the code style.
 
-The network thread runs on core 2, which only a New 3DS has. If the system refuses the
-core, the thread shares the default one with the interface.
+On a New 3DS the network thread has its own core, and the program runs at 804 MHz. On an
+Old 3DS the thread shares a core with the interface, which goes first.
 
 ## Security
 
