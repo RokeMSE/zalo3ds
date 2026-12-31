@@ -109,14 +109,13 @@ void drawFrame(Ui& ui, Screen& screen, C3D_RenderTarget* top, C3D_RenderTarget* 
 // ---- Input ------------------------------------------------------------------
 
 unsigned toKeys(u32 pressed) {
+    // KEY_UP and KEY_DOWN stand for the D-pad, the Circle Pad and the C-stick together.
     static const struct {
         u32 hid;
         Key key;
     } kKeys[] = {
-        {KEY_A, KeyA},           {KEY_B, KeyB},         {KEY_X, KeyX},
-        {KEY_Y, KeyY},           {KEY_UP, KeyUp},  // D-pad, Circle Pad and C-stick use KEY_UP
-                                                   // together
-        {KEY_DOWN, KeyDown},     {KEY_L, KeyL},         {KEY_R, KeyR},
+        {KEY_A, KeyA},           {KEY_B, KeyB},         {KEY_X, KeyX},   {KEY_Y, KeyY},
+        {KEY_L, KeyL},           {KEY_R, KeyR},         {KEY_UP, KeyUp}, {KEY_DOWN, KeyDown},
         {KEY_SELECT, KeySelect}, {KEY_START, KeyStart},
     };
 
@@ -161,10 +160,15 @@ void runSession(void* session) {
 }
 
 Thread startNetwork(Session& session) {
-    constexpr int kDefaultCore = -2;
+    // A New 3DS has a core that only this program uses. TLS and JSON run there, so
+    // they never delay the picture.
+    constexpr int kExtraCore = 2, kDefaultCore = -2;
     s32 priority = 0x30;
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
-    // A higher number is a lower priority: the picture goes first.
+    Thread thread = threadCreate(runSession, &session, kNetStack, priority, kExtraCore, false);
+    if (thread) return thread;
+    // The system refused the core. Share the default one: a higher number is a lower
+    // priority, so the picture goes first.
     return threadCreate(runSession, &session, kNetStack, priority + 1, kDefaultCore, false);
 }
 

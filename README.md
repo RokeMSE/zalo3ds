@@ -73,6 +73,9 @@ no calls, no sending of media, and no history beyond what Zalo Web sends at the 
 `./tests/run.sh` builds and runs the tests on Linux. `./tests/shots.sh <NotoSans-Regular.ttf>`
 then draws each screen into `build/test/shots`. `.clang-format` has the code style.
 
+The network thread runs on core 2, which only a New 3DS has. If the system refuses the
+core, the thread shares the default one with the interface.
+
 ## Security
 
 `sdmc:/3ds/zalo3ds/session.json` contains the login cookies without encryption. Anyone

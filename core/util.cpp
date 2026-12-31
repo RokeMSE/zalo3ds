@@ -8,6 +8,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -83,7 +84,8 @@ void replaceFile(const std::string& path, const std::string& content) {
 
 // ---- Clock ------------------------------------------------------------------
 
-static int64_t g_clockErrorMs = 0;  // device clock minus UTC
+// The network thread sets this while the UI thread reads it.
+static std::atomic<int64_t> g_clockErrorMs{0};  // device clock minus UTC
 static std::optional<int64_t> g_localOffset;
 
 static int64_t deviceMs() {

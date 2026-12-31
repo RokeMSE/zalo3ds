@@ -46,11 +46,11 @@ AccessControlInfo:
   RunnableOnSleep         : false
   SpecialMemoryArrange    : true
 
-  # New 3DS
+  # New 3DS. The network thread runs on core 2.
   SystemModeExt           : 124MB
   CpuSpeed                : 804MHz
   EnableL2Cache           : true
-  CanAccessCore2          : false
+  CanAccessCore2          : true
 
   IORegisterMapping:
    - 1ff00000-1ff7ffff    # DSP memory
