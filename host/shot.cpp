@@ -183,28 +183,37 @@ int main(int argc, char** argv) {
     waitFor([&] { return !session.bubbles("gg900").back().pending; });
     shot("7-sent");
 
+    // An answer comes while the user reads older messages.
+    press(KeyUp);
+    press(KeyUp);
+    session.send("gg900", "Mấy giờ về?");
+    waitFor([&] { return session.bubbles("gg900").back().text == "Khoảng 10 giờ nhé!"; });
+    shot("8-new-below");
+    for (int i = 0; i < 9; i++)
+        press(KeyDown);
+
     press(KeySelect);
-    shot("8-settings");
+    shot("9-settings");
     press(KeyDown);
     for (const char* theme : {"green", "pink", "dark"}) {
         press(KeyA);
         press(KeySelect);
-        shot(std::string("9-theme-") + theme);
+        shot(std::string("10-theme-") + theme);
         press(KeySelect);
         press(KeyDown);
     }
-    shot("10-settings-dark");
+    shot("11-settings-dark");
     press(KeyA);  // back to the first theme
     press(KeyDown);
     press(KeyA);
-    shot("11-signout");
+    shot("12-signout");
     press(KeyB);       // cancel
     press(KeySelect);  // close the settings
     press(KeyB);       // leave the chat
 
     session.send("u777", "/kick");
     waitFor([&] { return session.phase() == Phase::TakenOver; });
-    shot("12-taken");
+    shot("13-taken");
     session.stop();
     network.join();
 }

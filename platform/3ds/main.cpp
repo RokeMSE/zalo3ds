@@ -6,6 +6,8 @@
 #include <malloc.h>
 #include <sys/stat.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 
@@ -109,20 +111,38 @@ void drawFrame(Ui& ui, Screen& screen, C3D_RenderTarget* top, C3D_RenderTarget* 
 // ---- Input ------------------------------------------------------------------
 
 unsigned toKeys(u32 pressed) {
-    // KEY_UP and KEY_DOWN stand for the D-pad, the Circle Pad and the C-stick together.
     static const struct {
         u32 hid;
         Key key;
     } kKeys[] = {
-        {KEY_A, KeyA},           {KEY_B, KeyB},         {KEY_X, KeyX},   {KEY_Y, KeyY},
-        {KEY_L, KeyL},           {KEY_R, KeyR},         {KEY_UP, KeyUp}, {KEY_DOWN, KeyDown},
-        {KEY_SELECT, KeySelect}, {KEY_START, KeyStart},
+        {KEY_A, KeyA},
+        {KEY_B, KeyB},
+        {KEY_X, KeyX},
+        {KEY_Y, KeyY},
+        {KEY_L, KeyL},
+        {KEY_R, KeyR},
+        {KEY_DUP, KeyUp},
+        {KEY_DDOWN, KeyDown},
+        {KEY_SELECT, KeySelect},
+        {KEY_START, KeyStart},
+        {KEY_CPAD_UP, KeyCircleUp},
+        {KEY_CPAD_DOWN, KeyCircleDown},
     };
 
     unsigned keys = 0;
     for (auto& entry : kKeys)
         if (pressed & entry.hid) keys |= entry.key;
     return keys;
+}
+
+// From -1 (down) to 1 (up). 0 near the middle, because a worn pad does not rest there.
+float circlePad() {
+    constexpr float kMiddle = 30, kEdge = 145;
+    circlePosition position;
+    hidCircleRead(&position);
+    const float distance = std::abs(float(position.dy));
+    const float push = std::clamp((distance - kMiddle) / (kEdge - kMiddle), 0.f, 1.f);
+    return position.dy < 0 ? -push : push;
 }
 
 Input readInput() {
@@ -132,6 +152,7 @@ Input readInput() {
     Input in;
     in.down = toKeys(hidKeysDown());
     in.repeat = toKeys(hidKeysDownRepeat());
+    in.circle = circlePad();
     in.touching = hidKeysHeld() & KEY_TOUCH;
     in.x = touch.px;
     in.y = touch.py;
@@ -167,8 +188,8 @@ Thread startNetwork(Session& session) {
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
     Thread thread = threadCreate(runSession, &session, kNetStack, priority, kExtraCore, false);
     if (thread) return thread;
-    // The system refused the core. Share the default one: a higher number is a lower
-    // priority, so the picture goes first.
+    // An Old 3DS, or the system refused the core. Share the default one: a higher number
+    // is a lower priority, so the picture goes first.
     return threadCreate(runSession, &session, kNetStack, priority + 1, kDefaultCore, false);
 }
 
