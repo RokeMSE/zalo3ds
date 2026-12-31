@@ -16,7 +16,8 @@ This project has no connection with Zalo, VNG or Nintendo.
 
 - Host tests pass against a mock server that uses zca-js 2.4.0 for its cryptography.
 - The console program builds with devkitPro, and `check-cia.sh` checks the `.cia`.
-- **Not yet tested:** a real console, and the real Zalo servers.
+- Works on a real New 3DS with the real Zalo servers.
+- **Not yet tested:** an Old 3DS.
 
 ## Install
 
