@@ -12,11 +12,21 @@ This project has no connection with Zalo, VNG or Nintendo.
 
 ## Status
 
-![alt text](image-2.png)
+![alt text](image.png)
 
 - Host tests pass against a mock server that uses zca-js 2.4.0 for its cryptography.
 - The console program builds with devkitPro, and `check-cia.sh` checks the `.cia`.
 - **Not yet tested:** a real console, and the real Zalo servers.
+
+## Install
+
+Download a file from the [latest release](https://github.com/RokeMSE/zalo3ds/releases/latest).
+[CHANGELOG.md](CHANGELOG.md) has the changes.
+
+| File | To use it |
+| --- | --- |
+| `zalo3ds.cia` | Install it with FBI. Needs custom firmware. It appears in the HOME menu |
+| `zalo3ds.3dsx` | Copy it to `sdmc:/3ds/` and open it in the Homebrew Launcher |
 
 ## Build
 
@@ -25,10 +35,10 @@ both files; download them from the run's artifacts.
 
 With devkitPro (`3ds-dev`, `3ds-curl`, `3ds-mbedtls`, `3ds-zlib`):
 
-| Command | Makes | To use it |
-| --- | --- | --- |
-| `make` | `zalo3ds.3dsx` | Copy it to `sdmc:/3ds/` and open it in the Homebrew Launcher |
-| `make cia` | `zalo3ds.cia` | Install it with FBI. Needs custom firmware. It appears in the HOME menu |
+| Command | Makes |
+| --- | --- |
+| `make` | `zalo3ds.3dsx` |
+| `make cia` | `zalo3ds.cia` |
 
 `make cia` also needs [makerom](https://github.com/3DSGuy/Project_CTR). Its Linux download
 needs glibc 2.38, which the devkitPro container does not have: run `make` there, and then

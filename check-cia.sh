@@ -19,6 +19,7 @@ cmp platform/3ds/banner.bnr $OUT/exefs/banner.bin || fail "the banner differs"
 # The signatures are never good: only Nintendo can sign. The hashes must be.
 if grep -iE 'hash: *\((FAIL|BAD)' $OUT/info.txt; then fail "a hash is wrong"; fi
 expect 'Title id: +0004000005a10300'
+expect 'TitleVersion: .*\([1-9][0-9]*\)'
 for service in APT:U fs:USER gsp::Gpu hid:USER ir:rst ps:ps ptm:sysm soc:U ssl:C; do
     expect "$service"
 done

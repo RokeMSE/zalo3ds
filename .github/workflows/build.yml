@@ -69,3 +69,42 @@ jobs:
           name: zalo3ds-cia
           path: zalo3ds.cia
           if-no-files-found: error
+
+  # Only for a tag such as v0.1.0.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, cia]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the tag with the version, and get the notes
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if ! grep -qF "kVersion = \"$version\"" core/version.h; then
+              echo "::error::core/version.h has a different version than $GITHUB_REF_NAME"
+              exit 1
+          fi
+          awk -v title="## $version" '$0 == title { on = 1; next } /^## / { on = 0 } on' \
+              CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+              echo "::error::CHANGELOG.md has no text for $version"
+              exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: zalo3ds
+      - uses: actions/download-artifact@v4
+        with:
+          name: zalo3ds-cia
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A release made on the website is there already, and only needs the files.
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+              gh release create "$GITHUB_REF_NAME" --verify-tag \
+                  --title "zalo3ds ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" zalo3ds.3dsx zalo3ds.cia --clobber
