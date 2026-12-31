@@ -6,6 +6,7 @@
 #include <ctime>
 
 #include "../core/telex.h"
+#include "../core/version.h"
 #include "qr.h"
 #include "text.h"
 
@@ -560,6 +561,8 @@ void Ui::drawSettings(Gfx& g) {
 
     drawButton(g, kBack, "B  Back", false);
     g.text(kBack.x + kBack.w + 12, kBack.y + 10, "A  Change", c.gray);
+    const std::string version = std::string("Version ") + kVersion;
+    g.text(kBottomWidth - 12 - widthOf(g, version), kBack.y + 10, version, c.gray);
 }
 
 void Ui::drawSigningIn(Gfx& g) {
