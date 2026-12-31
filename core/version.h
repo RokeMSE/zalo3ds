@@ -2,5 +2,5 @@
 #pragma once
 
 namespace zl {
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = "1.0.0";
 }  // namespace zl

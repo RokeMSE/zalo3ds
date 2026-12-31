@@ -2,10 +2,23 @@
 
 The `build` workflow uses the text under a version as the notes of its release.
 
-## Unreleased
+## 1.0.0
 
-- Fix the sign-in on a real console: "The Zalo login page changed".
-- Photos show in the chat. L opens one on the whole screen.
+The first version that works on a real New 3DS. Version 0.1.0 can stop at "The Zalo login page
+changed": please update. Not tested yet on an Old 3DS.
+
+- Fix the sign-in with the QR code.
+- Photos show in the chat. L opens one on the whole screen, and Up and Down show the others.
+- If the app cannot read Zalo's login page, it saves the page to the SD card for a report.
+
+Zalo can lock accounts that use unofficial clients: use this at your own risk.
+
+To install, download one of the files below. Your session and settings stay.
+
+- `zalo3ds.cia`: install it with FBI, over the old version.
+- `zalo3ds.3dsx`: copy it to `sdmc:/3ds/` and open it in the Homebrew Launcher.
+
+Both need custom firmware or another way to run homebrew.
 
 ## 0.1.0
 
