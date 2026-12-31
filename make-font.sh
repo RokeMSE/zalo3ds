@@ -1,0 +1,7 @@
+#!/bin/sh
+# Makes romfs/font.bcfnt. Needs mkbcfnt (devkitPro tex3ds). Usage: ./make-font.sh NotoSans-Regular.ttf
+python3 - > /tmp/zalo-chars.txt <<'P'
+r=[*range(0x20,0x7f),*range(0xa0,0x180),0x1a0,0x1a1,0x1af,0x1b0,*range(0x1ea0,0x1efa),0x2013,0x2014,0x2018,0x2019,0x201c,0x201d,0x2022,0x2026,0x20ab,0x20ac,0x2122,0xfffd]
+print('\n'.join('0x%x'%c for c in r))
+P
+${MKBCFNT:-mkbcfnt} -s "${SIZE:-10}" -w /tmp/zalo-chars.txt -o romfs/font.bcfnt "$1"

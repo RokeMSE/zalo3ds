@@ -1,0 +1,71 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libmbedtls-dev zlib1g-dev
+      - name: Run the tests
+        run: |
+          if [ -f tests/run.sh ]; then
+              sh tests/run.sh
+          else
+              echo "::warning::No tests ran: tests/ is not in the repository."
+          fi
+
+  console:
+    runs-on: ubuntu-24.04
+    container: devkitpro/devkitarm
+    steps:
+      - uses: actions/checkout@v4
+      - run: make
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zalo3ds
+          path: zalo3ds.3dsx
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: for-cia
+          path: |
+            build/3ds/zalo3ds.elf
+            build/3ds/zalo3ds.smdh
+          if-no-files-found: error
+          retention-days: 1
+
+  # Not in the devkitPro container: makerom needs a newer glibc.
+  cia:
+    needs: console
+    runs-on: ubuntu-24.04
+    env:
+      RELEASES: https://github.com/3DSGuy/Project_CTR/releases/download
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: for-cia
+          path: build/3ds
+      - name: Get makerom and ctrtool
+        run: |
+          mkdir "$RUNNER_TEMP/tools"
+          cd "$RUNNER_TEMP/tools"
+          curl -sSfL -o makerom.zip "$RELEASES/makerom-v0.19.0/makerom-v0.19.0-ubuntu_x86_64.zip"
+          curl -sSfL -o ctrtool.zip "$RELEASES/ctrtool-v1.3.0/ctrtool-v1.3.0-ubuntu_x86_64.zip"
+          sha256sum -c <<'SUMS'
+          287b809dec064e0ad597e3d272c49ecb7eed41693d5ee6fef9d8a8aa24c2497e  makerom.zip
+          f553194b0ab2b539457160231cf5651c554e148f17ec960fae63424e82582aa8  ctrtool.zip
+          SUMS
+          unzip -q makerom.zip
+          unzip -q ctrtool.zip
+          chmod +x makerom ctrtool
+          pwd >> "$GITHUB_PATH"
+      - run: ./make-cia.sh
+      - run: ./check-cia.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zalo3ds-cia
+          path: zalo3ds.cia
+          if-no-files-found: error

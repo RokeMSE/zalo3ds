@@ -1,0 +1,7 @@
+build/
+node_modules/
+package-lock.json
+*.3dsx
+*.cia
+session.json*
+/tests

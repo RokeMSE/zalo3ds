@@ -1,0 +1,85 @@
+# zalo3ds
+
+An unofficial, standalone Zalo client for the New Nintendo 3DS. The console talks to
+Zalo directly. There is no bridge server.
+
+**Zalo can lock accounts that use unofficial clients. Test with a spare account.**
+This project has no connection with Zalo, VNG or Nintendo.
+
+## Status
+
+- Host tests pass against a mock server that uses zca-js 2.4.0 for its cryptography.
+- The console program builds with devkitPro, and `check-cia.sh` checks the `.cia`.
+- **Not yet tested:** a real console, and the real Zalo servers.
+
+## Build
+
+Without a toolchain: push this folder to a GitHub repository. The `build` workflow makes
+both files; download them from the run's artifacts.
+
+With devkitPro (`3ds-dev`, `3ds-curl`, `3ds-mbedtls`, `3ds-zlib`):
+
+| Command | Makes | To use it |
+| --- | --- | --- |
+| `make` | `zalo3ds.3dsx` | Copy it to `sdmc:/3ds/` and open it in the Homebrew Launcher |
+| `make cia` | `zalo3ds.cia` | Install it with FBI. Needs custom firmware. It appears in the HOME menu |
+
+`make cia` also needs [makerom](https://github.com/3DSGuy/Project_CTR). Its Linux download
+needs glibc 2.38, which the devkitPro container does not have: run `make` there, and then
+`./make-cia.sh` on a newer system, as the workflow does.
+
+`icon.png` must have 48 x 48 pixels. After a change, run `./make-banner.sh` to make the
+picture for the HOME menu again.
+
+## Controls
+
+| Screen | Keys |
+| --- | --- |
+| Lists | Up/Down select, A open, L chats, R contacts |
+| Chat | Up/Down scroll, X write, A send, B back, Y Telex on/off |
+| Settings | Up/Down select, A change, B back |
+| Everywhere | SELECT settings, START exit |
+
+Touch works for all of these. The settings are on the bottom screen: Telex, the colours
+(blue, green, pink or dark) and signing out. `sdmc:/3ds/zalo3ds/settings.json` keeps them.
+
+Type in Telex on the system keyboard (`tieengs Vieetj`). The app converts the text
+when the keyboard closes and shows it before you send it. Turn Telex off for English.
+
+## What works
+
+QR login, saved session, friends and groups, recent messages, live messages, sending
+text, read receipts, recalled messages, quotes, and automatic reconnect.
+
+Photos, stickers, voice messages and files show as labels such as `[Photo]`. There are
+no calls, no sending of media, and no history beyond what Zalo Web sends at the start.
+
+## Code
+
+| Path | Contents |
+| --- | --- |
+| `core/util` | AES-CBC, AES-GCM, MD5, the login key, inflate |
+| `core/http` | HTTPS with cookies, WebSocket |
+| `core/zalo` | Login, API calls, socket events |
+| `core/session` | Worker thread, reconnect, chat store |
+| `core/telex` | Telex and composition of Vietnamese letters |
+| `ui/ui` | The screens, without platform code |
+| `ui/text`, `ui/qr`, `ui/settings` | Text layout, QR image, settings and colours |
+| `platform/3ds` | citro2d, input, keyboard, start-up, and the files for the `.cia` |
+| `host` | Draws the screens on a computer |
+
+`./tests/run.sh` builds and runs the tests on Linux. `./tests/shots.sh <NotoSans-Regular.ttf>`
+then draws each screen into `build/test/shots`. `.clang-format` has the code style.
+
+## Security
+
+`sdmc:/3ds/zalo3ds/session.json` contains the login cookies without encryption. Anyone
+with the SD card can use the account. To end the session, remove the device in Zalo on
+your phone; signing out here only deletes the file. TLS certificates are always checked
+against `romfs/cacert.pem`.
+
+## Credits
+
+Protocol: [zca-js](https://github.com/RFS-ADRENO/zca-js) (MIT). JSON: nlohmann/json (MIT).
+Images: stb (public domain). Font: Noto Sans (OFL 1.1). Certificates: Mozilla, through
+certifi (MPL 2.0).
