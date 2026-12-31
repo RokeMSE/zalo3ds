@@ -4,11 +4,7 @@
 
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
-#define STB_IMAGE_IMPLEMENTATION
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#include "../third_party/stb_image.h"
-#pragma GCC diagnostic pop
+#include "../third_party/stb_image.h"  // core/picture.cpp has the code
 
 namespace zl {
 namespace {

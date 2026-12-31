@@ -24,6 +24,7 @@ struct Request {
     std::string origin = "https://chat.zalo.me";
     std::string accept = "application/json, text/plain, */*";
     long timeoutSeconds = 30;
+    size_t maxBody = 24u << 20;
     // Optional. Gets the body in parts. Return false to stop early (not an error).
     std::function<bool(const char*, size_t)> sink;
 };

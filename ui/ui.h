@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "../core/photos.h"
 #include "../core/session.h"
 #include "gfx.h"
 #include "settings.h"
@@ -36,7 +37,7 @@ enum class Action { None, Keyboard, Quit };
 
 class Ui {
 public:
-    Ui(Session& session, std::string settingsFile);
+    Ui(Session& session, Photos& photos, std::string settingsFile);
 
     Action update(const Input& in, Gfx& g);
     void top(Gfx& g);
@@ -49,7 +50,7 @@ public:
 
 private:
     // What the bottom screen shows.
-    enum class View { SignOut, Settings, SigningIn, Stopped, Chat, Mention, List };
+    enum class View { SignOut, Settings, SigningIn, Stopped, Chat, Mention, Photo, List };
 
     enum SettingsRow { TelexRow, ThemeRow, SignOutRow, SettingsRowCount };
 
@@ -74,6 +75,22 @@ private:
         float y;
     };
 
+    // A photo in the chat.
+    struct Shown {
+        std::string id;  // of the message
+        PhotoKey small, large;
+        std::string sender, caption;
+        int64_t ts;
+        Area area;
+    };
+
+    // A picture that Gfx has.
+    struct Slot {
+        PhotoKey key;
+        int width = 0, height = 0;
+        unsigned usedAt = 0;
+    };
+
     // The place in a list.
     struct Cursor {
         int row = 0;
@@ -81,7 +98,7 @@ private:
     };
 
     static const Area kSignOut, kCancel, kRetry, kBack, kTelex, kSend, kWriteArea;
-    static const Area kMention, kMentionBack;
+    static const Area kMention, kMentionBack, kPhoto, kOlder, kNewer;
     static Area rowArea(int row);
     static Area tabArea(int tab);
 
@@ -103,7 +120,17 @@ private:
     void layoutChat(Gfx& g);
     void addDay(Gfx& g, int64_t day);
     void addBubble(Gfx& g, const Bubble& b);
+    Area photoArea(const Photo& photo) const;
+    float chatTop() const;  // where the chat starts on the top screen
     void keepPlace(const std::vector<Place>& before, float viewTop);
+
+    // Photos
+    void updatePhotos(Gfx& g);
+    void storePhotos(Gfx& g);
+    int slotOf(const PhotoKey& key) const;  // -1 if Gfx does not have it
+    int openPhoto() const;                  // index in shown_, or -1
+    int photoInView() const;
+    bool drawPicture(Gfx& g, const PhotoKey& key, const Area& area);
 
     // Input
     void trackTouch(const Input& in);
@@ -114,6 +141,7 @@ private:
     void updateStopped(const Input& in);
     Action updateChat(const Input& in);
     void updateMention(const Input& in);
+    void updatePhoto(const Input& in);
     void updateList(const Input& in, Gfx& g);
     int updateRows(const Input& in, Cursor& cursor, int count, int move);
     void showTab(bool contacts, Gfx& g);
@@ -121,6 +149,7 @@ private:
     // Top screen
     void drawTitle(Gfx& g);
     void drawMessages(Gfx& g);
+    void drawPhoto(Gfx& g);
     // Bottom screen
     void drawSignOut(Gfx& g);
     void drawSettings(Gfx& g);
@@ -128,6 +157,7 @@ private:
     void drawStopped(Gfx& g);
     void drawDraft(Gfx& g);
     void drawMention(Gfx& g);
+    void drawPhotoInfo(Gfx& g);
     void drawList(Gfx& g);
     void drawRow(Gfx& g, const ThreadRow& row, float y, bool selected);
     void drawTabs(Gfx& g);
@@ -136,6 +166,7 @@ private:
     void drawArea(Gfx& g, const Area& area, uint32_t color);
 
     Session& session_;
+    Photos& photos_;
     std::string settingsFile_;
     Settings settings_;
 
@@ -165,6 +196,12 @@ private:
     std::map<std::string, Draft> drafts_;
     std::vector<std::string> draftLines_;
     size_t draftMentions_ = 0;
+
+    std::vector<Shown> shown_;
+    std::string openPhoto_;  // id of the message with the photo on the whole screen, or ""
+    Slot slots_[Gfx::kSlots];
+    std::map<std::string, std::pair<int, int>> photoSizes_;  // by URL, in the chat
+    unsigned frame_ = 0;
 
     // The list of people to mention
     bool mentionOpen_ = false;

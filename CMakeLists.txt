@@ -8,6 +8,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 find_package(CURL REQUIRED)
+find_package(JPEG REQUIRED)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
@@ -20,7 +21,7 @@ endif()
 file(GLOB CORE core/*.cpp)
 add_library(core STATIC ${CORE})
 target_compile_options(core PRIVATE -Wall -Wextra)
-target_link_libraries(core PUBLIC CURL::libcurl ZLIB::ZLIB mbedcrypto Threads::Threads)
+target_link_libraries(core PUBLIC CURL::libcurl JPEG::JPEG ZLIB::ZLIB mbedcrypto Threads::Threads)
 
 file(GLOB UI ui/*.cpp)
 add_executable(tests tests/test.cpp ${UI})
