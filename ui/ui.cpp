@@ -14,6 +14,7 @@ namespace zl {
 // Top screen
 constexpr int kTitleHeight = 24, kPageHeight = kScreenHeight - kTitleHeight;
 constexpr int kBubbleTextWidth = 260, kBubblePadding = 8;
+constexpr int kPhotoGap = 5;     // between a photo and its text
 constexpr int kMentionMark = 3;  // the bar on a message that mentions the user
 constexpr int kQrSize = 200, kQrFrame = 240;
 constexpr uint32_t kQrPaper = 0xffffffff;  // in each theme, or phones cannot read the code
@@ -30,6 +31,9 @@ const Ui::Area Ui::kSend{216, 194, 96, 38};
 const Ui::Area Ui::kWriteArea{0, kTabHeight, kBottomWidth, 158};
 const Ui::Area Ui::kMention{230, 0, 90, kTabHeight};
 const Ui::Area Ui::kMentionBack{0, 0, 90, kTabHeight};
+const Ui::Area Ui::kPhoto{156, 0, 73, kTabHeight};
+const Ui::Area Ui::kOlder{112, 194, 96, 38};
+const Ui::Area Ui::kNewer{216, 194, 96, 38};
 
 Ui::Area Ui::rowArea(int row) {
     return {0, float(kTabHeight + row * kRowHeight), kBottomWidth, kRowHeight};
@@ -71,8 +75,8 @@ static std::string clockOrDate(int64_t ms) {
 
 // ---- State ------------------------------------------------------------------
 
-Ui::Ui(Session& session, std::string settingsFile)
-    : session_(session), settingsFile_(std::move(settingsFile)) {
+Ui::Ui(Session& session, Photos& photos, std::string settingsFile)
+    : session_(session), photos_(photos), settingsFile_(std::move(settingsFile)) {
     settings_.load(settingsFile_);
 }
 
@@ -88,12 +92,16 @@ Ui::View Ui::view() const {
         default: break;
     }
     if (open_.empty()) return View::List;
+    if (openPhoto() >= 0) return View::Photo;
     return mentionOpen_ ? View::Mention : View::Chat;
 }
 
 void Ui::openChat(const std::string& key) {
     open_ = key;
+    openPhoto_.clear();
     mentionOpen_ = false;
+    shown_.clear();
+    photos_.forgetFailures();  // try them again
     chatScroll_ = 0;
     newBelow_ = false;
     places_.clear();
@@ -166,6 +174,7 @@ void Ui::layoutChat(Gfx& g) {
     const std::vector<Place> before = std::move(places_);
     const float viewTop = height_ - kPageHeight - chatScroll_;
     places_.clear();
+    shown_.clear();
     labels_.clear();
     boxes_.clear();
     height_ = 6;
@@ -224,16 +233,23 @@ void Ui::addDay(Gfx& g, int64_t day) {
 void Ui::addBubble(Gfx& g, const Bubble& b) {
     constexpr size_t kMaxLines = 60;
     const Theme& c = colors();
-    const auto lines =
-        wrap(g, b.recalled ? "Message recalled" : readable(b.text), kBubbleTextWidth, kMaxLines);
+    const bool hasPhoto = !b.photo.thumb.empty() && !b.recalled;
+    const Area photo = hasPhoto ? photoArea(b.photo) : Area{};
+    std::vector<std::string> lines;
+    if (b.recalled)
+        lines = {"Message recalled"};
+    else if (!hasPhoto || !b.photo.caption.empty())
+        lines = wrap(g, readable(hasPhoto ? b.photo.caption : b.text), kBubbleTextWidth, kMaxLines);
     std::string quote;
     if (!b.quote.empty()) quote = fit(g, readable("| " + b.quote), kBubbleTextWidth);
 
-    float textWidth = widthOf(g, quote);
+    float contentWidth = std::max(photo.w, widthOf(g, quote));
     for (auto& line : lines)
-        textWidth = std::max(textWidth, widthOf(g, line));
+        contentWidth = std::max(contentWidth, widthOf(g, line));
     const size_t lineCount = lines.size() + (quote.empty() ? 0 : 1);
-    const float w = textWidth + 2 * kBubblePadding + 1, h = float(lineCount * kLine + 8);
+    const float photoHeight = hasPhoto ? photo.h + (lines.empty() ? 8 : 4 + kPhotoGap) : 0;
+    const float w = contentWidth + 2 * kBubblePadding + 1,
+                h = float(lineCount * kLine + 8) + photoHeight;
     const float x = b.self ? kTopWidth - 8 - w : 8;
     boxes_.push_back({{x, height_, w, h}, b.self ? c.mine : c.surface});
     if (b.mentionsMe) boxes_.push_back({{x, height_, kMentionMark, h}, c.accent});
@@ -244,6 +260,16 @@ void Ui::addBubble(Gfx& g, const Bubble& b) {
         y += kLine;
     };
     if (!quote.empty()) addLine(quote, c.gray);
+    if (hasPhoto) {
+        shown_.push_back({b.id,
+                          {b.photo.thumb, false},
+                          {b.photo.full, true},
+                          b.self ? "You" : b.sender,
+                          b.photo.caption,
+                          b.ts,
+                          {x + kBubblePadding, y + 4, photo.w, photo.h}});
+        y += 4 + photo.h + kPhotoGap;
+    }
     for (auto& line : lines)
         addLine(line, b.recalled ? c.gray : c.ink);
 
@@ -257,10 +283,104 @@ void Ui::addBubble(Gfx& g, const Bubble& b) {
     height_ += h + 5;
 }
 
+// ---- Photos -----------------------------------------------------------------
+
+// The size of a photo in the chat. Before it is there, this is what the message says.
+Ui::Area Ui::photoArea(const Photo& photo) const {
+    constexpr float kUnknownWidth = 160, kUnknownHeight = 120, kSmallest = 24;
+    const auto known = photoSizes_.find(photo.thumb);
+    if (known != photoSizes_.end())
+        return {0, 0, float(known->second.first), float(known->second.second)};
+    if (photo.width < 1 || photo.height < 1) return {0, 0, kUnknownWidth, kUnknownHeight};
+    const float width = float(photo.width), height = float(photo.height);
+    const float scale = std::min({Photos::kSmallWidth / width, Photos::kSmallHeight / height, 1.f});
+    return {0, 0, std::round(std::max(width * scale, kSmallest)),
+            std::round(std::max(height * scale, kSmallest))};
+}
+
+int Ui::slotOf(const PhotoKey& key) const {
+    for (int i = 0; i < Gfx::kSlots; i++)
+        if (slots_[i].usedAt && slots_[i].key == key) return i;
+    return -1;
+}
+
+int Ui::openPhoto() const {
+    if (openPhoto_.empty()) return -1;
+    for (size_t i = 0; i < shown_.size(); i++)
+        if (shown_[i].id == openPhoto_) return int(i);
+    return -1;  // recalled
+}
+
+// The lowest photo that the user sees, or the one that is next to the view.
+int Ui::photoInView() const {
+    int found = shown_.empty() ? -1 : 0;
+    for (size_t i = 0; i < shown_.size(); i++)
+        if (shown_[i].area.y + chatTop() < kScreenHeight) found = int(i);
+    return found;
+}
+
+// Gives new pictures to Gfx. A small one replaces the one that was not in use for longest.
+void Ui::storePhotos(Gfx& g) {
+    PhotoKey key;
+    Picture picture;
+    while (photos_.take(key, picture)) {
+        int slot = 0;  // for the large one
+        if (!key.large) {
+            slot = 1;
+            for (int i = 2; i < Gfx::kSlots; i++)
+                if (slots_[i].usedAt < slots_[slot].usedAt) slot = i;
+            const std::pair<int, int> size{picture.width, picture.height};
+            if (photoSizes_[key.url] != size) {
+                photoSizes_[key.url] = size;
+                invalidate();  // the message can need another size
+            }
+        }
+        g.setPicture(slot, picture);
+        slots_[slot] = {key, picture.width, picture.height, frame_};
+    }
+}
+
+// Asks for the photos that are in view or near it.
+void Ui::updatePhotos(Gfx& g) {
+    constexpr float kNear = 200;
+    frame_++;
+    storePhotos(g);
+    std::vector<PhotoKey> missing;
+    const auto need = [&](const PhotoKey& key) {
+        const int slot = slotOf(key);
+        if (slot < 0)
+            missing.push_back(key);
+        else
+            slots_[slot].usedAt = frame_;
+    };
+    const int open = openPhoto();
+    if (open >= 0) {
+        need(shown_[open].large);
+        need(shown_[open].small);  // to show until the large one is there
+    }
+    int free = Gfx::kSlots - 2;                 // without the large one and its small one
+    for (size_t i = shown_.size(); i-- > 0;) {  // the newest first
+        const float y = shown_[i].area.y + chatTop();
+        const bool near = y < kScreenHeight + kNear && y + shown_[i].area.h > kTitleHeight - kNear;
+        if (near && free-- > 0) need(shown_[i].small);
+    }
+    photos_.want(std::move(missing));
+}
+
+// Draws a photo in the middle of an area. False if it is not there yet.
+bool Ui::drawPicture(Gfx& g, const PhotoKey& key, const Area& area) {
+    const int slot = slotOf(key);
+    if (slot < 0) return false;
+    g.picture(slot, area.x + std::floor((area.w - float(slots_[slot].width)) / 2),
+              area.y + std::floor((area.h - float(slots_[slot].height)) / 2));
+    return true;
+}
+
 // ---- Input ------------------------------------------------------------------
 
 Action Ui::update(const Input& in, Gfx& g) {
     refresh(g);
+    updatePhotos(g);
     if (in.down & KeyStart) return Action::Quit;
     trackTouch(in);
 
@@ -276,6 +396,7 @@ Action Ui::update(const Input& in, Gfx& g) {
         case View::Stopped: updateStopped(in); break;
         case View::Chat: return updateChat(in);
         case View::Mention: updateMention(in); break;
+        case View::Photo: updatePhoto(in); break;
         case View::List: updateList(in, g); break;
     }
     return Action::None;
@@ -315,6 +436,9 @@ void Ui::updateSignOut(const Input& in) {
         showSettings(false);
         open_.clear();
         drafts_.clear();
+        shown_.clear();
+        photoSizes_.clear();
+        std::fill(std::begin(slots_), std::end(slots_), Slot{});
         session_.logout();
         invalidate();
     } else if ((in.down & KeyB) || tapped(kCancel)) {
@@ -371,6 +495,8 @@ Action Ui::updateChat(const Input& in) {
         peopleCursor_ = {};
         session_.loadMembers(open_);
         loadPeople();
+    } else if (!shown_.empty() && ((in.down & KeyL) || tapped(kPhoto))) {
+        openPhoto_ = shown_[photoInView()].id;
     } else if ((in.down & KeyA) || tapped(kSend)) {
         const MessageText written = message();
         if (written.text.find_first_not_of(" \n\t") == std::string::npos) return Action::None;
@@ -393,6 +519,18 @@ void Ui::updateMention(const Input& in) {
     drafts_[open_].mention(people_[chosen].id, people_[chosen].name);
     mentionOpen_ = false;
     invalidate();
+}
+
+void Ui::updatePhoto(const Input& in) {
+    if ((in.down & KeyB) || tapped(kBack)) {
+        openPhoto_.clear();
+        return;
+    }
+    int move = step(in);
+    if (tapped(kOlder)) move = -1;
+    if (tapped(kNewer)) move = 1;
+    const int next = std::clamp(openPhoto() + move, 0, int(shown_.size()) - 1);
+    openPhoto_ = shown_[next].id;
 }
 
 // Moves and scrolls a list of rows. Returns the row that the user chooses, or -1.
@@ -455,6 +593,8 @@ void Ui::top(Gfx& g) {
     const bool signingIn = phase_ == Phase::Scanned || phase_ == Phase::Starting;
     if (open_.empty() || signingIn)
         drawTitle(g);
+    else if (view() == View::Photo)
+        drawPhoto(g);
     else
         drawMessages(g);
 }
@@ -472,17 +612,43 @@ void Ui::drawTitle(Gfx& g) {
         drawCentered(g, 0, kTopWidth, 214, "SELECT: settings   START: exit", c.softOnAccent);
 }
 
+// A short chat starts below the title. A long one ends at the bottom.
+float Ui::chatTop() const {
+    if (height_ < kPageHeight) return kTitleHeight;
+    return kScreenHeight - height_ + std::round(chatScroll_);
+}
+
+void Ui::drawPhoto(Gfx& g) {
+    constexpr uint32_t kBlack = 0x000000ff, kLight = 0xd0d0d0ff;
+    const Area screen{0, 0, kTopWidth, kScreenHeight};
+    const Shown& photo = shown_[openPhoto()];
+    drawArea(g, screen, kBlack);
+    if (drawPicture(g, photo.large, screen)) return;
+    const bool preview = drawPicture(g, photo.small, screen);
+    const char* status = photos_.failed(photo.large) ? "The photo did not load" : "Loading...";
+    drawCentered(g, 0, kTopWidth, preview ? kScreenHeight - 24 : 111, status, kLight);
+}
+
 void Ui::drawMessages(Gfx& g) {
     const Theme& c = colors();
     g.rect(0, 0, kTopWidth, kScreenHeight, c.paper);
-    // A short chat starts below the title. A long one ends at the bottom.
-    const float shift =
-        height_ < kPageHeight ? kTitleHeight : kScreenHeight - height_ + std::round(chatScroll_);
+    const float shift = chatTop();
     for (auto& box : boxes_) {
         Area area = box.area;
         area.y += shift;
         if (area.y < kScreenHeight && area.y + area.h > kTitleHeight - 4)
             drawArea(g, area, box.color);
+    }
+    for (auto& photo : shown_) {
+        Area area = photo.area;
+        area.y += shift;
+        if (area.y >= kScreenHeight || area.y + area.h <= kTitleHeight) continue;
+        if (drawPicture(g, photo.small, area)) continue;
+        drawArea(g, area, c.line);
+        const char* status = photos_.failed(photo.small) ? "No photo" : "Loading...";
+        const float y = area.y + std::floor((area.h - kLine) / 2);
+        if (area.w > widthOf(g, status) && y > 4)
+            drawCentered(g, area.x, area.w, y, status, c.gray);
     }
     for (auto& label : labels_) {
         const float y = label.y + shift;
@@ -512,6 +678,7 @@ void Ui::bottom(Gfx& g) {
         case View::Stopped: drawStopped(g); break;
         case View::Chat: drawDraft(g); break;
         case View::Mention: drawMention(g); break;
+        case View::Photo: drawPhotoInfo(g); break;
         case View::List: drawList(g); break;
     }
 }
@@ -598,13 +765,17 @@ void Ui::drawDraft(Gfx& g) {
     const Theme& c = colors();
     g.rect(0, 0, kBottomWidth, kTabHeight, c.surface);
     std::string title = "Message";
-    if (draftMentions_ == 1) title += " with 1 mention";
-    if (draftMentions_ > 1) title += " with " + std::to_string(draftMentions_) + " mentions";
+    if (draftMentions_ == 1) title = "1 mention";
+    if (draftMentions_ > 1) title = std::to_string(draftMentions_) + " mentions";
     g.text(10, 5, title, c.ink);
+    if (!shown_.empty()) {
+        drawArea(g, kPhoto, c.line);
+        drawCentered(g, kPhoto.x, kPhoto.w, 5, "L  Photo", c.ink);
+    }
     if (isGroupKey(open_)) {
         drawArea(g, kMention, c.line);
         drawCentered(g, kMention.x, kMention.w, 5, "R  Mention", c.ink);
-    } else {
+    } else if (shown_.empty()) {
         const std::string hint = "Up/Down: scroll";
         g.text(kBottomWidth - 10 - widthOf(g, hint), 5, hint, c.gray);
     }
@@ -640,6 +811,21 @@ void Ui::drawMention(Gfx& g) {
     drawCentered(g, 0, kBottomWidth, 5, "Mention", c.onAccent);
     if (count * kRowHeight > kListHeight)
         g.text(kBottomWidth - 10 - widthOf(g, "L/R: page"), 5, "L/R: page", c.softOnAccent);
+}
+
+void Ui::drawPhotoInfo(Gfx& g) {
+    const Theme& c = colors();
+    const int open = openPhoto(), last = int(shown_.size()) - 1;
+    const Shown& photo = shown_[open];
+    g.rect(0, 0, kBottomWidth, kTabHeight, c.accent);
+    const std::string count = std::to_string(open + 1) + " / " + std::to_string(last + 1);
+    drawCentered(g, 0, kBottomWidth, 5, "Photo " + count, c.onAccent);
+    drawText(g, readable(photo.sender), 40, 1, c.sender);
+    drawText(g, formatTime(localSeconds(photo.ts), "%H:%M  %d/%m/%Y"), 40 + kLine, 1, c.gray);
+    drawText(g, readable(photo.caption), 48 + 2 * kLine, 6, c.ink);
+    drawButton(g, kBack, "B  Back", false);
+    if (open > 0) drawButton(g, kOlder, "Up  Older", false);
+    if (open < last) drawButton(g, kNewer, "Down  Newer", false);
 }
 
 void Ui::drawList(Gfx& g) {

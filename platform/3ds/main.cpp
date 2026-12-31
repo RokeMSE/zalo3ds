@@ -62,7 +62,7 @@ public:
         for (int y = 0; y < kQrTexture; y++) {
             for (int x = 0; x < kQrTexture; x++) {
                 const u32 v = x < size && y < size ? gray[y * size + x] : 255;
-                texels[texelIndex(x, y)] = v << 24 | v << 16 | v << 8 | 255;
+                texels[texelIndex(x, y, kQrTexture)] = v << 24 | v << 16 | v << 8 | 255;
             }
         }
         C3D_TexFlush(&qr_);
@@ -76,15 +76,56 @@ public:
                         int(centerY) - qrSize_ / 2, 0);
     }
 
+    void setPicture(int slot, const Picture& picture) override {
+        // The first slot is for the whole screen. A texture needs sides of 2^n.
+        const int width = slot == 0 ? 512 : 256, height = slot == 0 ? 256 : 128;
+        PictureTexture& target = pictures_[slot];
+        target.width = 0;
+        if (picture.width > width || picture.height > height) return;
+        C3D_Tex& texture = target.texture;
+        if (!texture.data && !C3D_TexInit(&texture, width, height, GPU_RGB8)) return;
+        C3D_TexSetFilter(&texture, GPU_NEAREST, GPU_NEAREST);
+        auto* texels = static_cast<u8*>(texture.data);
+        const u8* pixel = picture.pixels.data();
+        for (int y = 0; y < picture.height; y++) {
+            for (int x = 0; x < picture.width; x++, pixel += 3) {
+                u8* texel = texels + texelIndex(x, y, width) * 3;
+                texel[0] = pixel[2];
+                texel[1] = pixel[1];
+                texel[2] = pixel[0];
+            }
+        }
+        C3D_TexFlush(&texture);
+        target.width = picture.width;
+        target.height = picture.height;
+    }
+
+    void picture(int slot, float x, float y) override {
+        PictureTexture& source = pictures_[slot];
+        if (!source.width) return;
+        const Tex3DS_SubTexture part{u16(source.width),
+                                     u16(source.height),
+                                     0.f,
+                                     1.f,
+                                     source.width / float(source.texture.width),
+                                     1.f - source.height / float(source.texture.height)};
+        C2D_DrawImageAt(C2D_Image{&source.texture, &part}, int(x), int(y), 0);
+    }
+
 private:
+    struct PictureTexture {
+        C3D_Tex texture{};
+        int width = 0, height = 0;
+    };
+
     static constexpr int kQrTexture = 256;
 
     // The GPU stores tiles of 8 x 8 pixels. In a tile, the bits of x and y alternate.
-    static int texelIndex(int x, int y) {
+    static int texelIndex(int x, int y, int textureWidth) {
         int inTile = 0;
         for (int bit = 0; bit < 3; bit++)
             inTile |= (x >> bit & 1) << (2 * bit) | (y >> bit & 1) << (2 * bit + 1);
-        const int tile = (y / 8) * (kQrTexture / 8) + x / 8;
+        const int tile = (y / 8) * (textureWidth / 8) + x / 8;
         return tile * 64 + inTile;
     }
 
@@ -93,6 +134,7 @@ private:
     C3D_Tex qr_{};
     float scale_ = 1;
     int qrSize_ = 0;
+    PictureTexture pictures_[kSlots];
 };
 
 void drawFrame(Ui& ui, Screen& screen, C3D_RenderTarget* top, C3D_RenderTarget* bottom) {
@@ -176,21 +218,21 @@ bool consoleRandom(void* out, size_t len) {
            R_SUCCEEDED(sslcGenerateRandomData(static_cast<u8*>(out), len));
 }
 
-void runSession(void* session) {
-    static_cast<Session*>(session)->run();
-}
-
-Thread startNetwork(Session& session) {
+// T is Session or Photos.
+template <class T>
+Thread startWorker(T& worker, int extraPriority) {
+    const ThreadFunc run = [](void* user) { static_cast<T*>(user)->run(); };
     // A New 3DS has a core that only this program uses. TLS and JSON run there, so
     // they never delay the picture.
     constexpr int kExtraCore = 2, kDefaultCore = -2;
     s32 priority = 0x30;
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
-    Thread thread = threadCreate(runSession, &session, kNetStack, priority, kExtraCore, false);
+    priority += extraPriority;
+    Thread thread = threadCreate(run, &worker, kNetStack, priority, kExtraCore, false);
     if (thread) return thread;
     // An Old 3DS, or the system refused the core. Share the default one: a higher number
     // is a lower priority, so the picture goes first.
-    return threadCreate(runSession, &session, kNetStack, priority + 1, kDefaultCore, false);
+    return threadCreate(run, &worker, kNetStack, priority + 1, kDefaultCore, false);
 }
 
 // ---- Program ----------------------------------------------------------------
@@ -218,9 +260,11 @@ const char* runApp() {
     NetConfig net;
     net.caFile = "romfs:/cacert.pem";
     auto session = std::make_unique<Session>(net, "sdmc:/3ds/zalo3ds/session.json");
-    auto ui = std::make_unique<Ui>(*session, "sdmc:/3ds/zalo3ds/settings.json");
-    Thread network = startNetwork(*session);
+    auto photos = std::make_unique<Photos>(net);
+    auto ui = std::make_unique<Ui>(*session, *photos, "sdmc:/3ds/zalo3ds/settings.json");
+    Thread network = startWorker(*session, 0);
     if (!network) return "The network thread did not start.";
+    Thread downloads = startWorker(*photos, 1);  // messages go first. Works without it, too.
 
     hidSetRepeatParameters(18, 4);
     while (aptMainLoop()) {
@@ -232,8 +276,12 @@ const char* runApp() {
             drawFrame(*ui, *screen, top, bottom);
     }
     session->stop();
-    threadJoin(network, U64_MAX);
-    threadFree(network);
+    photos->stop();
+    for (Thread thread : {network, downloads}) {
+        if (!thread) continue;
+        threadJoin(thread, U64_MAX);
+        threadFree(thread);
+    }
     return nullptr;
 }
 

@@ -25,6 +25,7 @@ struct Bubble {
     int64_t ts = 0;
     bool self = false, recalled = false, pending = false, failed = false;
     bool mentionsMe = false;
+    Photo photo;
 };
 
 struct MemberList {

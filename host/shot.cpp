@@ -86,6 +86,19 @@ public:
         }
     }
 
+    void setPicture(int slot, const Picture& picture) override { pictures_[slot] = picture; }
+
+    void picture(int slot, float x, float y) override {
+        const Picture& p = pictures_[slot];
+        for (int j = 0; j < p.height; j++) {
+            for (int i = 0; i < p.width; i++) {
+                const uint8_t* rgb = &p.pixels[(size_t(j) * p.width + i) * kChannels];
+                const uint32_t color = uint32_t(rgb[0]) << 24 | rgb[1] << 16 | rgb[2] << 8;
+                screen.blend(int(x) + i, int(y) + j, color, 255);
+            }
+        }
+    }
+
 private:
     void drawGlyph(int x, int baseline, unsigned codepoint, uint32_t rgba) {
         int w, h, left, top;
@@ -102,6 +115,7 @@ private:
     float scale_;
     std::vector<uint8_t> qr_;
     int qrSize_ = 0;
+    Picture pictures_[kSlots];
 };
 
 // Draws both screens, one above the other.
@@ -133,8 +147,10 @@ int main(int argc, char** argv) {
 
     Session session(mockConfig(port, caFile), sessionFile);
     SoftGfx g(font);
-    Ui ui(session, settingsFile);
+    Photos photos(mockConfig(port, caFile));
+    Ui ui(session, photos, settingsFile);
     std::thread network([&] { session.run(); });
+    std::thread downloads([&] { photos.run(); });
 
     const auto press = [&](unsigned keys) {
         Input in;
@@ -143,10 +159,18 @@ int main(int argc, char** argv) {
         ui.update({}, g);  // shows the change
         return action;
     };
-    const auto shot = [&](const std::string& name) { saveShot(ui, g, out + "/" + name + ".png"); };
+    std::string last = "none";
+    const auto shot = [&](const std::string& name) {
+        saveShot(ui, g, out + "/" + name + ".png");
+        last = name;
+    };
     const auto waitFor = [&](std::function<bool()> condition) {
         if (!until(condition)) {
-            fputs("The mock server took too long\n", stderr);
+            fprintf(stderr, "Stopped after shot %s: phase %d, %s\n", last.c_str(),
+                    int(session.phase()), session.status().c_str());
+            for (auto& row : session.threads())
+                fprintf(stderr, "  %s has %zu messages\n", row.key.c_str(),
+                        session.bubbles(row.key).size());
             std::_Exit(1);  // the network thread still runs
         }
         sleepMs(200);
@@ -211,9 +235,42 @@ int main(int argc, char** argv) {
     press(KeySelect);  // close the settings
     press(KeyB);       // leave the chat
 
+    // The newest message of the other chat is a photo.
+    const auto rows = session.threads();
+    press(KeyUp);
+    press(KeyUp);
+    for (auto& row : rows) {
+        if (row.key == "u777") break;
+        press(KeyDown);
+    }
+    press(KeyA);
+    shot("13-photo-loading");
+    sleepMs(1500);
+    press(0);
+    shot("14-photo");
+    session.send("u777", "Gửi ảnh đi");
+    waitFor([&] { return session.bubbles("u777").back().photo.caption == "Phở nè 😀"; });
+    for (int i = 0; i < 9; i++)
+        press(KeyDown);
+    sleepMs(1500);
+    press(0);
+    shot("15-photo-tall");
+    press(KeyL);
+    sleepMs(1500);
+    press(0);
+    shot("16-photo-open");
+    press(KeyUp);
+    sleepMs(1500);
+    press(0);
+    shot("17-photo-older");
+    press(KeyB);
+    press(KeyB);
+
     session.send("u777", "/kick");
     waitFor([&] { return session.phase() == Phase::TakenOver; });
-    shot("13-taken");
+    shot("18-taken");
     session.stop();
+    photos.stop();
     network.join();
+    downloads.join();
 }

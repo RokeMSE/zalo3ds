@@ -106,13 +106,16 @@ Result Client::postId(const std::string& path, const Params& form, Json& out, lo
 // Finds the version in the address of the login page's script. "" if it is not there.
 static std::string findLoginVersion(const std::string& html) {
     const std::string prefix = "https://stc-zlogin.zdn.vn/main-";
-    size_t start = html.find(prefix);
-    if (start == std::string::npos) return "";
-    start += prefix.size();
-    const size_t end = html.find(".js", start);
-    if (end == std::string::npos) return "";
-    const std::string version = html.substr(start, end - start);
-    return version.find_first_not_of("0123456789.") == std::string::npos ? version : "";
+    // Other files, such as the style sheet, can have the same prefix and come first.
+    for (size_t i = 0; (i = html.find(prefix, i)) != std::string::npos;) {
+        i += prefix.size();
+        const size_t end = html.find_first_not_of("0123456789.", i);
+        if (end == std::string::npos) break;
+        const std::string version = html.substr(i, end - i);  // with the point of ".js"
+        if (version.size() > 1 && version.back() == '.' && html.compare(end, 2, "js") == 0)
+            return version.substr(0, version.size() - 1);
+    }
+    return "";
 }
 
 Result Client::qrStart(std::string& png) {
@@ -125,7 +128,11 @@ Result Client::qrStart(std::string& png) {
     if (r != Result::Ok) return r;
     if (!html.ok()) return fail(Result::Network, httpStatus("Login page", html));
     loginVersion_ = findLoginVersion(html.body);
-    if (loginVersion_.empty()) return fail(Result::Rejected, "The Zalo login page changed");
+    if (loginVersion_.empty()) {
+        unknownPage = html.body;
+        return fail(Result::Rejected, "The Zalo login page is not as expected (" +
+                                          std::to_string(html.body.size()) + " bytes)");
+    }
 
     const Params base{{"continue", "https://zalo.me/pc"}, {"v", loginVersion_}};
     const Params device{
@@ -702,6 +709,24 @@ static std::string describe(const std::string& type, const Json& content) {
     return text;
 }
 
+static std::string secureUrl(std::string url) {
+    if (url.compare(0, 7, "http://") == 0) url.insert(4, "s");
+    return url.compare(0, 8, "https://") == 0 ? url : "";
+}
+
+static Photo readPhoto(const Json& content) {
+    Photo photo;
+    photo.full = secureUrl(jsonText(content, "href"));
+    photo.thumb = secureUrl(jsonText(content, "thumb"));
+    if (photo.thumb.empty()) photo.thumb = photo.full;
+    if (photo.full.empty()) photo.full = photo.thumb;
+    photo.caption = jsonText(content, "title");
+    const Json details = parse(jsonText(content, "params"));  // JSON in a string
+    photo.width = int(asInt(at(details, "width")));
+    photo.height = int(asInt(at(details, "height")));
+    return photo;
+}
+
 static bool isMentioned(const Json& mentions, const std::string& uid) {
     if (!mentions.is_array()) return false;
     return std::any_of(mentions.begin(), mentions.end(), [&](const Json& mention) {
@@ -725,6 +750,7 @@ bool Client::parseMessage(const Json& m, bool group, const std::string& uid, Mes
     out.type = jsonText(m, "msgType");
     out.ts = asInt(at(m, "ts"));
     out.text = describe(out.type, at(m, "content"));
+    if (out.type == "chat.photo") out.photo = readPhoto(at(m, "content"));
     out.quote = jsonText(at(m, "quote"), "msg");
     out.mentionsMe = group && !out.self && isMentioned(at(m, "mentions"), uid);
     return !out.id.empty() && !out.thread.empty();

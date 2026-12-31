@@ -97,7 +97,15 @@ bool Session::qrLogin() {
     }
     if (r == Result::Ok) return true;
     if (r == Result::Expired || r == Result::Cancelled) return false;  // a new code
-    set(Phase::Failed, client_.error);
+    std::string status = client_.error;
+    if (!client_.unknownPage.empty()) {
+        const std::string name = "login-page.html";
+        const size_t folder = file_.rfind('/') + 1;  // 0 without a folder
+        replaceFile(file_.substr(0, folder) + name, client_.unknownPage);
+        client_.unknownPage.clear();
+        status += ". It is saved as " + name + " in the folder of the app on the SD card.";
+    }
+    set(Phase::Failed, status);
     waitForUser();
     return false;
 }
@@ -266,6 +274,8 @@ void Session::onMessage(const Message& m, bool history) {
     b.sender = composeVietnamese(m.senderName);
     b.text = composeVietnamese(m.text);
     b.quote = composeVietnamese(m.quote);
+    b.photo = m.photo;
+    b.photo.caption = composeVietnamese(m.photo.caption);
     b.ts = m.ts;
     b.self = m.self;
     b.mentionsMe = m.mentionsMe;

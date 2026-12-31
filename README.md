@@ -33,7 +33,7 @@ Download a file from the [latest release](https://github.com/RokeMSE/zalo3ds/rel
 Without a toolchain: push this folder to a GitHub repository. The `build` workflow makes
 both files; download them from the run's artifacts.
 
-With devkitPro (`3ds-dev`, `3ds-curl`, `3ds-mbedtls`, `3ds-zlib`):
+With devkitPro (`3ds-dev`, `3ds-curl`, `3ds-libjpeg-turbo`, `3ds-mbedtls`, `3ds-zlib`):
 
 | Command | Makes |
 | --- | --- |
@@ -52,7 +52,8 @@ picture for the HOME menu again.
 | Screen | Keys |
 | --- | --- |
 | Lists | Up/Down select, A open, L chats, R contacts |
-| Chat | D-pad, Circle Pad or stylus scroll, X write, A send, B back, Y Telex on/off, R mention (groups) |
+| Chat | D-pad, Circle Pad or stylus scroll, X write, A send, B back, Y Telex on/off, L photo, R mention (groups) |
+| Photo | Up older, Down newer, B back |
 | Mention | Up/Down select, L/R page, A add, B back |
 | Settings | Up/Down select, A change, B back |
 | Everywhere | SELECT settings, START exit |
@@ -73,7 +74,10 @@ QR login, saved session, friends and groups, recent messages, live messages, sen
 text, mentions, read receipts, recalled messages, quotes, and automatic reconnect. A
 message that mentions you has a bar at its left side, and an `@` in the list of chats.
 
-Photos, stickers, voice messages and files show as labels such as `[Photo]`. There are
+Photos show in the chat, and L opens one on the whole screen. They must be JPEG or PNG
+files. A thread of their own downloads them, and only those that are near the view.
+
+Stickers, voice messages and files show as labels such as `[Sticker]`. There are
 no calls, no sending of media, and no history beyond what Zalo Web sends at the start.
 
 ## Code
@@ -84,6 +88,7 @@ no calls, no sending of media, and no history beyond what Zalo Web sends at the 
 | `core/http` | HTTPS with cookies, WebSocket |
 | `core/zalo` | Login, API calls, socket events |
 | `core/session` | Worker thread, reconnect, chat store |
+| `core/photos`, `core/picture` | Download thread, and JPEG and PNG files at a small size |
 | `core/mention` | The text that the user writes, with its mentions |
 | `core/telex` | Telex and composition of Vietnamese letters |
 | `ui/ui` | The screens, without platform code |
@@ -107,5 +112,5 @@ against `romfs/cacert.pem`.
 ## Credits
 
 Protocol: [zca-js](https://github.com/RFS-ADRENO/zca-js) (MIT). JSON: nlohmann/json (MIT).
-Images: stb (public domain). Font: Noto Sans (OFL 1.1). Certificates: Mozilla, through
+Images: libjpeg-turbo (BSD) and stb (public domain). Font: Noto Sans (OFL 1.1). Certificates: Mozilla, through
 certifi (MPL 2.0).

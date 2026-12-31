@@ -13,12 +13,18 @@
 namespace zl {
 using Json = nlohmann::json;
 
+struct Photo {
+    std::string thumb, full, caption;  // thumb and full are URLs; "" if there is no photo
+    int width = 0, height = 0;         // of the full one; 0 if not known
+};
+
 struct Message {
     std::string id, clientId, thread, senderName, text, type, quote;
     std::string rawFrom, rawTo;  // as Zalo sent them; the read receipt needs them
     int64_t ts = 0;
     bool group = false, self = false;
     bool mentionsMe = false;  // by name or with @All
+    Photo photo;
 };
 
 struct Contact {
@@ -71,6 +77,7 @@ public:
     Handlers on;
     std::string error;  // text of the last failure
     std::string uid;
+    std::string unknownPage;  // the login page, if qrStart() could not read it
     Http http;
 
     // Public for the tests.

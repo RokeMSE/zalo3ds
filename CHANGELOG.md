@@ -2,6 +2,11 @@
 
 The `build` workflow uses the text under a version as the notes of its release.
 
+## Unreleased
+
+- Fix the sign-in on a real console: "The Zalo login page changed".
+- Photos show in the chat. L opens one on the whole screen.
+
 ## 0.1.0
 
 The first release: a Zalo client that runs on the console, without a bridge server.

@@ -7,7 +7,7 @@
 #include <cstring>
 
 namespace zl {
-constexpr size_t kMaxBody = 24u << 20;  // of an HTTP reply or a WebSocket message
+constexpr size_t kMaxMessage = 24u << 20;  // of the WebSocket
 
 namespace {
 // ---- Text helpers -----------------------------------------------------------
@@ -66,7 +66,7 @@ size_t onBody(char* data, size_t size, size_t count, void* user) {
         t.stopped = !t.request.sink(data, len);
         return t.stopped ? 0 : len;
     }
-    t.tooLarge = t.response.body.size() + len > kMaxBody;
+    t.tooLarge = t.response.body.size() + len > t.request.maxBody;
     if (t.tooLarge) return 0;
     t.response.body.append(data, len);
     return len;
@@ -92,9 +92,12 @@ void keepSiblingCookie(Transfer& t, const std::string& cookie) {
 }
 
 size_t onHeader(char* data, size_t size, size_t count, void* user) {
+    const auto& t = *(Transfer*)user;
     const std::string line(data, size * count);
     std::string value;
     if (headerValue(line, "date", value)) {
+        // Other servers can send an old copy, with an old date.
+        if (!inDomain(hostOf(t.request.url), "zalo.me")) return size * count;
         const time_t date = curl_getdate(value.c_str(), nullptr);
         if (date > 0) calibrateClock(date);
     } else if (headerValue(line, "set-cookie", value)) {
@@ -445,7 +448,7 @@ void WebSocket::poll(const OnMessage& onMessage) {
     FrameHeader header;
     while (open_ && parseHeader(in_, pos, header)) {
         // A server must not mask, and must not set reserved bits without an extension.
-        if (header.reserved || header.masked || header.length > kMaxBody) {
+        if (header.reserved || header.masked || header.length > kMaxMessage) {
             close(kProtocolError);
             return;
         }
@@ -480,7 +483,7 @@ bool WebSocket::handleFrame(const FrameHeader& header, const std::string& payloa
         return false;
     }
     message_ += payload;
-    if (message_.size() > kMaxBody) {
+    if (message_.size() > kMaxMessage) {
         close(kTooBig);
         return false;
     }
