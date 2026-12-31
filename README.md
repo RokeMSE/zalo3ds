@@ -12,7 +12,7 @@ This project has no connection with Zalo, VNG or Nintendo.
 
 ## Status
 
-![alt text](image.png)
+![alt text](image-2.png)
 
 - Host tests pass against a mock server that uses zca-js 2.4.0 for its cryptography.
 - The console program builds with devkitPro, and `check-cia.sh` checks the `.cia`.
