@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "hold.h"
+
 namespace zl {
 struct Theme {
     const char* name;
@@ -17,9 +19,12 @@ struct Theme {
 struct Settings {
     bool telex = true;
     size_t theme = 0;
+    Hold hold = Hold::Normal;
 
     const Theme& colors() const;
     void nextTheme();
+    const char* holdName() const;
+    void nextHold();
     void load(const std::string& path);
     void save(const std::string& path) const;
 };

@@ -24,6 +24,7 @@ public:
     std::string typed;
 
     void mention(const std::string& id, const std::string& name);  // adds it at the end
+    void deleteLast();  // the last letter, or a whole mention
     MessageText finish(bool useTelex) const;
 
 private:

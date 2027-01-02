@@ -7,6 +7,9 @@
 #include "../core/photos.h"
 #include "../core/session.h"
 #include "gfx.h"
+#include "hold.h"
+#include "keyboard.h"
+#include "layout.h"
 #include "settings.h"
 
 namespace zl {
@@ -24,11 +27,17 @@ enum Key {
     // The Circle Pad as buttons. Up and Down are the D-pad only.
     KeyCircleUp = 1 << 10,
     KeyCircleDown = 1 << 11,
+    // Only a book needs these: see turned().
+    KeyLeft = 1 << 12,
+    KeyRight = 1 << 13,
+    KeyCircleLeft = 1 << 14,
+    KeyCircleRight = 1 << 15,
 };
 
 struct Input {
     unsigned down = 0, repeat = 0;  // Key bits
     float circle = 0;               // the Circle Pad, from -1 (down) to 1 (up)
+    float circleX = 0;              // from -1 (left) to 1 (right)
     bool touching = false;
     int x = 0, y = 0;
 };
@@ -39,9 +48,13 @@ class Ui {
 public:
     Ui(Session& session, Photos& photos, std::string settingsFile);
 
+    // `in` is what the console reports. The drawing is for pages: the platform turns them
+    // with toScreen() and hold().
     Action update(const Input& in, Gfx& g);
     void top(Gfx& g);
     void bottom(Gfx& g);
+
+    Hold hold() const { return settings_.hold; }
 
     // The text that the user writes, before the Telex conversion.
     const std::string& typed() { return drafts_[open_].typed; }
@@ -52,11 +65,7 @@ private:
     // What the bottom screen shows.
     enum class View { SignOut, Settings, SigningIn, Stopped, Chat, Mention, Photo, List };
 
-    enum SettingsRow { TelexRow, ThemeRow, SignOutRow, SettingsRowCount };
-
-    struct Area {
-        float x, y, w, h;
-    };
+    enum SettingsRow { TelexRow, ThemeRow, HoldRow, SignOutRow, SettingsRowCount };
 
     struct Label {
         std::string text;
@@ -97,10 +106,11 @@ private:
         float scroll = 0;
     };
 
-    static const Area kSignOut, kCancel, kRetry, kBack, kTelex, kSend, kWriteArea;
-    static const Area kMention, kMentionBack, kPhoto, kOlder, kNewer;
-    static Area rowArea(int row);
-    static Area tabArea(int tab);
+    const Layout& page() const { return Layout::of(settings_.hold); }
+
+    float chatHeight() const;  // what the top screen shows of the chat
+    float listHeight() const;
+    Area settingArea(int row) const;
 
     View view() const;
 
@@ -118,6 +128,7 @@ private:
     void loadRows();
     void loadPeople();
     void layoutChat(Gfx& g);
+    void layoutDraft(Gfx& g);
     void addDay(Gfx& g, int64_t day);
     void addBubble(Gfx& g, const Bubble& b);
     Area photoArea(const Photo& photo) const;
@@ -138,12 +149,15 @@ private:
     void updateSignOut(const Input& in);
     void updateSettings(const Input& in);
     void changeSetting(int row);
+    void changeHold();
     void updateStopped(const Input& in);
     Action updateChat(const Input& in);
+    void type(char key);
     void updateMention(const Input& in);
     void updatePhoto(const Input& in);
     void updateList(const Input& in, Gfx& g);
     int updateRows(const Input& in, Cursor& cursor, int count, int move);
+    void showRow(Cursor& cursor) const;
     void showTab(bool contacts, Gfx& g);
 
     // Top screen
@@ -161,7 +175,8 @@ private:
     void drawList(Gfx& g);
     void drawRow(Gfx& g, const ThreadRow& row, float y, bool selected);
     void drawTabs(Gfx& g);
-    void drawText(Gfx& g, const std::string& s, float y, size_t maxLines, uint32_t color);
+    // Returns where the text ends.
+    float drawText(Gfx& g, const std::string& s, float y, size_t maxLines, uint32_t color);
     void drawButton(Gfx& g, const Area& area, const char* label, bool strong);
     void drawArea(Gfx& g, const Area& area, uint32_t color);
 
@@ -196,6 +211,8 @@ private:
     std::map<std::string, Draft> drafts_;
     std::vector<std::string> draftLines_;
     size_t draftMentions_ = 0;
+    bool draftChanged_ = false;
+    Keyboard keyboard_{Layout::of(Hold::RightHand).keys};  // the same for both hands
 
     std::vector<Shown> shown_;
     std::string openPhoto_;  // id of the message with the photo on the whole screen, or ""
@@ -210,7 +227,7 @@ private:
     Cursor peopleCursor_;
 
     // Touch
-    bool touching_ = false, dragged_ = false, tap_ = false;
+    bool touching_ = false, began_ = false, dragged_ = false, tap_ = false;
     int startX_ = 0, startY_ = 0, lastY_ = 0;
     float drag_ = 0;  // since the last frame
 };

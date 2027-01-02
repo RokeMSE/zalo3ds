@@ -39,6 +39,25 @@ public:
 
     void beginFrame() { C2D_TextBufClear(text_); }
 
+    // Clears a screen and turns what comes next, so that it is upright for the user.
+    void beginPage(C3D_RenderTarget* target, int screenWidth, Hold hold) {
+        C2D_TargetClear(target, C2D_Color32(0, 0, 0, 255));
+        C2D_SceneBegin(target);
+        const auto place = [&](float x, float y) {
+            return toScreen(hold, float(screenWidth), {x, y});
+        };
+        const Point origin = place(0, 0), right = place(1, 0), down = place(0, 1);
+        C3D_Mtx view;
+        Mtx_Identity(&view);
+        view.r[0].x = right.x - origin.x;
+        view.r[0].y = down.x - origin.x;
+        view.r[0].w = origin.x;
+        view.r[1].x = right.y - origin.y;
+        view.r[1].y = down.y - origin.y;
+        view.r[1].w = origin.y;
+        C2D_ViewRestore(&view);
+    }
+
     void rect(float x, float y, float w, float h, uint32_t rgba) override {
         C2D_DrawRectSolid(x, y, 0, w, h, toC2D(rgba));
     }
@@ -77,8 +96,8 @@ public:
     }
 
     void setPicture(int slot, const Picture& picture) override {
-        // The first slot is for the whole screen. A texture needs sides of 2^n.
-        const int width = slot == 0 ? 512 : 256, height = slot == 0 ? 256 : 128;
+        // The first slot is for the whole screen, wide or tall. A texture needs sides of 2^n.
+        const int width = slot == 0 ? 512 : 256, height = slot == 0 ? 512 : 128;
         PictureTexture& target = pictures_[slot];
         target.width = 0;
         if (picture.width > width || picture.height > height) return;
@@ -138,14 +157,11 @@ private:
 };
 
 void drawFrame(Ui& ui, Screen& screen, C3D_RenderTarget* top, C3D_RenderTarget* bottom) {
-    const u32 black = C2D_Color32(0, 0, 0, 255);
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     screen.beginFrame();
-    C2D_TargetClear(top, black);
-    C2D_SceneBegin(top);
+    screen.beginPage(top, kTopWidth, ui.hold());
     ui.top(screen);
-    C2D_TargetClear(bottom, black);
-    C2D_SceneBegin(bottom);
+    screen.beginPage(bottom, kBottomWidth, ui.hold());
     ui.bottom(screen);
     C3D_FrameEnd(0);
 }
@@ -165,10 +181,14 @@ unsigned toKeys(u32 pressed) {
         {KEY_R, KeyR},
         {KEY_DUP, KeyUp},
         {KEY_DDOWN, KeyDown},
+        {KEY_DLEFT, KeyLeft},
+        {KEY_DRIGHT, KeyRight},
         {KEY_SELECT, KeySelect},
         {KEY_START, KeyStart},
         {KEY_CPAD_UP, KeyCircleUp},
         {KEY_CPAD_DOWN, KeyCircleDown},
+        {KEY_CPAD_LEFT, KeyCircleLeft},
+        {KEY_CPAD_RIGHT, KeyCircleRight},
     };
 
     unsigned keys = 0;
@@ -177,24 +197,26 @@ unsigned toKeys(u32 pressed) {
     return keys;
 }
 
-// From -1 (down) to 1 (up). 0 near the middle, because a worn pad does not rest there.
-float circlePad() {
+// One direction of the Circle Pad, from -1 to 1. 0 near the middle, because a worn pad
+// does not rest there.
+float circlePush(int position) {
     constexpr float kMiddle = 30, kEdge = 145;
-    circlePosition position;
-    hidCircleRead(&position);
-    const float distance = std::abs(float(position.dy));
+    const float distance = std::abs(float(position));
     const float push = std::clamp((distance - kMiddle) / (kEdge - kMiddle), 0.f, 1.f);
-    return position.dy < 0 ? -push : push;
+    return position < 0 ? -push : push;
 }
 
 Input readInput() {
     hidScanInput();
     touchPosition touch;
     hidTouchRead(&touch);
+    circlePosition circle;
+    hidCircleRead(&circle);
     Input in;
     in.down = toKeys(hidKeysDown());
     in.repeat = toKeys(hidKeysDownRepeat());
-    in.circle = circlePad();
+    in.circle = circlePush(circle.dy);
+    in.circleX = circlePush(circle.dx);
     in.touching = hidKeysHeld() & KEY_TOUCH;
     in.x = touch.px;
     in.y = touch.py;

@@ -1,6 +1,7 @@
 // Draws the real interface into PNG files, with data from the mock server.
 // Usage: shot <font.ttf> <port> <ca.pem> <session.json> <out folder>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -49,11 +50,12 @@ public:
     }
 
     Image screen{0, 0, 0};
+    Hold hold = Hold::Normal;
 
     void rect(float x, float y, float w, float h, uint32_t rgba) override {
         for (int j = int(y); j < int(y + h); j++)
             for (int i = int(x); i < int(x + w); i++)
-                screen.blend(i, j, rgba, rgba & 255);
+                plot(i, j, rgba, rgba & 255);
     }
 
     float advance(unsigned codepoint) override {
@@ -81,7 +83,7 @@ public:
         for (int y = 0; y < qrSize_; y++) {
             for (int x = 0; x < qrSize_; x++) {
                 const uint32_t v = qr_[size_t(y) * qrSize_ + x];
-                screen.blend(left + x, top + y, v << 24 | v << 16 | v << 8, 255);
+                plot(left + x, top + y, v << 24 | v << 16 | v << 8, 255);
             }
         }
     }
@@ -94,19 +96,25 @@ public:
             for (int i = 0; i < p.width; i++) {
                 const uint8_t* rgb = &p.pixels[(size_t(j) * p.width + i) * kChannels];
                 const uint32_t color = uint32_t(rgb[0]) << 24 | rgb[1] << 16 | rgb[2] << 8;
-                screen.blend(int(x) + i, int(y) + j, color, 255);
+                plot(int(x) + i, int(y) + j, color, 255);
             }
         }
     }
 
 private:
+    // From a pixel on the page to the one on the screen, as on the console.
+    void plot(int x, int y, uint32_t rgba, int alpha) {
+        const Point p = toScreen(hold, float(screen.width), {float(x) + .5f, float(y) + .5f});
+        screen.blend(int(std::floor(p.x)), int(std::floor(p.y)), rgba, alpha);
+    }
+
     void drawGlyph(int x, int baseline, unsigned codepoint, uint32_t rgba) {
         int w, h, left, top;
         uint8_t* alpha =
             stbtt_GetCodepointBitmap(&info_, scale_, scale_, int(codepoint), &w, &h, &left, &top);
         for (int j = 0; j < h; j++)
             for (int i = 0; i < w; i++)
-                screen.blend(x + left + i, baseline + top + j, rgba, alpha[j * w + i]);
+                plot(x + left + i, baseline + top + j, rgba, alpha[j * w + i]);
         stbtt_FreeBitmap(alpha, nullptr);
     }
 
@@ -118,16 +126,32 @@ private:
     Picture pictures_[kSlots];
 };
 
-// Draws both screens, one above the other.
+// The console in the user's hands: turned to the left or to the right for a book.
+static Image asHeld(Image& console, Hold hold) {
+    if (hold == Hold::Normal) return console;
+    Image out(console.height, console.width, 0);
+    for (int y = 0; y < console.height; y++) {
+        for (int x = 0; x < console.width; x++) {
+            uint8_t* to = hold == Hold::RightHand ? out.at(y, console.width - 1 - x)
+                                                  : out.at(console.height - 1 - y, x);
+            std::copy_n(console.at(x, y), kChannels, to);
+        }
+    }
+    return out;
+}
+
+// Draws both screens as the user sees them.
 static void saveShot(Ui& ui, SoftGfx& g, const std::string& file) {
     constexpr int kGap = 4;
-    Image shot(kTopWidth, 2 * kScreenHeight + kGap, 40);
+    Image console(kTopWidth, 2 * kScreenHeight + kGap, 40);
+    g.hold = ui.hold();
     g.screen = Image(kTopWidth, kScreenHeight, 0);
     ui.top(g);
-    shot.paste(g.screen, 0, 0);
+    console.paste(g.screen, 0, 0);
     g.screen = Image(kBottomWidth, kScreenHeight, 0);
     ui.bottom(g);
-    shot.paste(g.screen, (kTopWidth - kBottomWidth) / 2, kScreenHeight + kGap);
+    console.paste(g.screen, (kTopWidth - kBottomWidth) / 2, kScreenHeight + kGap);
+    Image shot = asHeld(console, ui.hold());
     stbi_write_png(file.c_str(), shot.width, shot.height, kChannels, shot.pixels.data(),
                    shot.width * kChannels);
 }
@@ -229,6 +253,7 @@ int main(int argc, char** argv) {
     shot("11-settings-dark");
     press(KeyA);  // back to the first theme
     press(KeyDown);
+    press(KeyDown);
     press(KeyA);
     shot("12-signout");
     press(KeyB);       // cancel
@@ -266,9 +291,111 @@ int main(int argc, char** argv) {
     press(KeyB);
     press(KeyB);
 
+    // As a book in the right hand: the D-pad and the stylus are turned with the console.
+    press(KeySelect);
+    press(KeyDown);
+    press(KeyDown);
+    press(KeyA);
+    shot("18-book-settings");
+    press(KeySelect);
+    constexpr unsigned kBookUp = KeyRight, kBookDown = KeyLeft;
+    const auto tap = [&](float pageX, float pageY) {
+        Input in;
+        in.touching = true;
+        if (ui.hold() == Hold::RightHand) {
+            in.x = int(kBottomWidth - 1 - pageY);
+            in.y = int(pageX);
+        } else {
+            in.x = int(pageY);
+            in.y = int(kScreenHeight - 1 - pageX);
+        }
+        ui.update(in, g);
+        ui.update({}, g);
+        ui.update({}, g);
+    };
+    const auto tapKeys = [&](const std::string& keys) {
+        static const std::string kRows[] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
+        constexpr float kTop = 112, kRow = 33, kKey = 24;
+        for (const char key : keys) {
+            if (key == ' ') tap(110, kTop + 4.5f * kRow);
+            for (int row = 0; row < 4; row++) {
+                const size_t at = kRows[row].find(key);
+                const float left = (kScreenHeight - float(kRows[row].size()) * kKey) / 2;
+                if (at != std::string::npos)
+                    tap(left + (float(at) + .5f) * kKey, kTop + (float(row) + .5f) * kRow);
+            }
+        }
+    };
+    const auto openChat = [&](const std::string& key) {
+        for (int i = 0; i < 5; i++)
+            press(ui.hold() == Hold::RightHand ? kBookUp : kBookDown);
+        for (auto& row : session.threads()) {
+            if (row.key == key) break;
+            press(ui.hold() == Hold::RightHand ? kBookDown : kBookUp);
+        }
+        press(KeyA);
+    };
+    shot("19-book-chats");
+    openChat("gg900");
+    shot("20-book-chat");
+    tapKeys("tooi ddi nhes ");
+    shot("21-book-typed");
+    press(KeyR);
+    waitFor([&] { return !session.members("gg900").loading; });
+    press(kBookDown);
+    shot("22-book-mention");
+    press(KeyA);
+    tap(20, 112 + 3.5f * 33);  // Shift
+    tapKeys("hejn 8h owr hoof con ruaf ");
+    shot("23-book-mentioned");
+    tap(20, 112 + 4.5f * 33);  // symbols
+    shot("24-book-symbols");
+    tap(20, 112 + 4.5f * 33);
+    tap(200, 300);  // Send
+    waitFor([&] { return !session.bubbles("gg900").back().pending; });
+    shot("25-book-sent");
+    press(KeyB);
+    openChat("u777");
+    sleepMs(1500);
+    press(0);
+    shot("26-book-photo");
+    press(KeyL);
+    sleepMs(1500);
+    press(0);
+    shot("27-book-photo-open");
+    press(kBookUp);
+    sleepMs(1500);
+    press(0);
+    shot("28-book-photo-older");
+    press(KeyB);
+
+    press(KeySelect);
+    tap(120, 28 + 2.5f * 40);  // the left hand
+    press(KeySelect);
+    shot("29-book-left");
+    tapKeys("chaof");
+    shot("30-book-left-typed");
+    press(KeyB);
+    press(KeySelect);
+    press(kBookUp);
+    press(kBookUp);
+    press(kBookUp);
+    press(KeyA);
+    shot("31-book-signout");
+    press(KeyB);
+    press(KeySelect);
+
     session.send("u777", "/kick");
     waitFor([&] { return session.phase() == Phase::TakenOver; });
-    shot("18-taken");
+    shot("32-book-taken");
+    press(KeySelect);
+    press(kBookDown);  // up for the left hand
+    for (int i = 0; i < 3; i++)
+        press(kBookUp);
+    press(KeyA);
+    press(KeyA);
+    waitFor([&] { return session.phase() == Phase::ShowQr; });
+    shot("33-book-qr");
     session.stop();
     photos.stop();
     network.join();

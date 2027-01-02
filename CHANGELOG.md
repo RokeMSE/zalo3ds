@@ -2,6 +2,12 @@
 
 The `build` workflow uses the text under a version as the notes of its release.
 
+## Unreleased
+
+- Hold the console like a notebook: Settings, "Hold". For the right or the left hand, with a
+  keyboard of its own that shows the Vietnamese text while you type.
+- Photos in the chat are at most 200 pixels wide, so that they fit on the narrow page.
+
 ## 1.0.0
 
 The first version that works on a real New 3DS. Version 0.1.0 can stop at "The Zalo login page

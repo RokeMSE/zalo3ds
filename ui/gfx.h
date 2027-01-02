@@ -7,6 +7,7 @@
 #include "../core/picture.h"
 
 namespace zl {
+// The screens in the normal hold. ui/layout.h has the sizes of the pages.
 constexpr int kTopWidth = 400, kBottomWidth = 320, kScreenHeight = 240;
 constexpr int kLine = 17;      // from one line of text to the next
 constexpr int kBaseline = 14;  // from the top of a line to its baseline
@@ -20,8 +21,8 @@ struct Gfx {
     virtual void setQr(const uint8_t* gray, int size) = 0;  // square, up to 256
     virtual void qr(float centerX, float centerY) = 0;      // the last setQr() image
 
-    // Pictures stay in slots. The first slot holds up to 400 x 240 pixels, the others
-    // up to 224 x 128.
+    // Pictures stay in slots. The first slot holds up to 400 x 400 pixels, the others
+    // up to 200 x 128.
     static constexpr int kSlots = 16;
     virtual void setPicture(int slot, const Picture& picture) = 0;
     virtual void picture(int slot, float x, float y) = 0;

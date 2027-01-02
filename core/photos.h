@@ -11,24 +11,25 @@
 #include "picture.h"
 
 namespace zl {
+// For the chat, or for the whole screen: normal, or turned like a book.
+enum class PhotoSize { Chat, Wide, Tall };
+
 struct PhotoKey {
     std::string url;
-    bool large = false;  // for the whole screen, not for the chat
+    PhotoSize size = PhotoSize::Chat;
 
-    bool operator==(const PhotoKey& other) const {
-        return url == other.url && large == other.large;
-    }
+    bool operator==(const PhotoKey& other) const { return url == other.url && size == other.size; }
 
     bool operator<(const PhotoKey& other) const {
-        return large != other.large ? large < other.large : url < other.url;
+        return size != other.size ? size < other.size : url < other.url;
     }
 };
 
 class Photos {
 public:
     // A photo becomes smaller to fit into these sizes.
-    static constexpr int kSmallWidth = 224, kSmallHeight = 128;
-    static constexpr int kLargeWidth = 400, kLargeHeight = 240;
+    static constexpr int kChatWidth = 200, kChatHeight = 128;
+    static constexpr int kScreenLong = 400, kScreenShort = 240;
 
     explicit Photos(NetConfig cfg) : http_(std::move(cfg)) {}
 

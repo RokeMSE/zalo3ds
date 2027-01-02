@@ -46,8 +46,13 @@ bool Photos::load(const PhotoKey& key, Picture& picture) {
     request.maxBody = 4u << 20;
     const Response response = http_.send(request);
     if (!response.ok()) return false;
-    return key.large ? decodePicture(response.body, kLargeWidth, kLargeHeight, picture)
-                     : decodePicture(response.body, kSmallWidth, kSmallHeight, picture);
+    switch (key.size) {
+        case PhotoSize::Wide:
+            return decodePicture(response.body, kScreenLong, kScreenShort, picture);
+        case PhotoSize::Tall:
+            return decodePicture(response.body, kScreenShort, kScreenLong, picture);
+        default: return decodePicture(response.body, kChatWidth, kChatHeight, picture);
+    }
 }
 
 void Photos::want(std::vector<PhotoKey> keys) {

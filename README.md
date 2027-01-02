@@ -57,10 +57,18 @@ picture for the HOME menu again.
 | Photo | Up older, Down newer, B back |
 | Mention | Up/Down select, L/R page, A add, B back |
 | Settings | Up/Down select, A change, B back |
+| Book | The same keys, and a keyboard on the touch screen |
 | Everywhere | SELECT settings, START exit |
 
 Touch works for all of these. The settings are on the bottom screen: Telex, the colours
-(blue, green, pink or dark) and signing out. `sdmc:/3ds/zalo3ds/settings.json` keeps them.
+(blue, green, pink or dark), how you hold the console, and signing out.
+`sdmc:/3ds/zalo3ds/settings.json` keeps them.
+
+Set **Hold** to "Book" to turn the console on its side and read it like a notebook. With
+"right hand", turn it to the left: the touch screen is the right page. With "left hand",
+turn it to the right. Up on the D-pad and the Circle Pad is still up for you. The system
+keyboard cannot turn, so the page has a keyboard of its own, which shows the Telex result
+while you type. X still opens the system keyboard.
 
 Type in Telex on the system keyboard (`tieengs Vieetj`). The app converts the text
 when the keyboard closes and shows it before you send it. Turn Telex off for English.
@@ -93,6 +101,8 @@ no calls, no sending of media, and no history beyond what Zalo Web sends at the 
 | `core/mention` | The text that the user writes, with its mentions |
 | `core/telex` | Telex and composition of Vietnamese letters |
 | `ui/ui` | The screens, without platform code |
+| `ui/hold`, `ui/layout` | The console as a book: turning, and where things are |
+| `ui/keyboard` | The keyboard for the book |
 | `ui/text`, `ui/qr`, `ui/settings` | Text layout, QR image, settings and colours |
 | `platform/3ds` | citro2d, input, keyboard, start-up, and the files for the `.cia` |
 | `host` | Draws the screens on a computer |

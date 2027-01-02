@@ -34,6 +34,9 @@ static const Theme kThemes[] = {
 };
 // clang-format on
 
+// In the order of Hold
+static const char* const kHoldNames[] = {"Normal", "Book, right hand", "Book, left hand"};
+
 const Theme& Settings::colors() const {
     return kThemes[theme];
 }
@@ -42,15 +45,27 @@ void Settings::nextTheme() {
     theme = (theme + 1) % std::size(kThemes);
 }
 
+const char* Settings::holdName() const {
+    return kHoldNames[size_t(hold)];
+}
+
+void Settings::nextHold() {
+    hold = Hold((size_t(hold) + 1) % std::size(kHoldNames));
+}
+
 void Settings::load(const std::string& path) {
     const Json saved = Json::parse(readFile(path), nullptr, false);
     telex = jsonText(saved, "telex") != "0";
     const std::string name = jsonText(saved, "theme");
     for (size_t i = 0; i < std::size(kThemes); i++)
         if (name == kThemes[i].name) theme = i;
+    const std::string savedHold = jsonText(saved, "hold");
+    for (size_t i = 0; i < std::size(kHoldNames); i++)
+        if (savedHold == kHoldNames[i]) hold = Hold(i);
 }
 
 void Settings::save(const std::string& path) const {
-    replaceFile(path, dumpJson({{"telex", telex ? 1 : 0}, {"theme", colors().name}}));
+    replaceFile(
+        path, dumpJson({{"telex", telex ? 1 : 0}, {"theme", colors().name}, {"hold", holdName()}}));
 }
 }  // namespace zl

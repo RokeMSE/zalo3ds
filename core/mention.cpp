@@ -59,6 +59,19 @@ const Draft::Person* Draft::personAt(size_t position) const {
     return best;
 }
 
+void Draft::deleteLast() {
+    for (size_t at = typed.find('@'); at != std::string::npos; at = typed.find('@', at + 1)) {
+        const Person* person = personAt(at);
+        if (!person || at + person->tag.size() != typed.size()) continue;
+        typed.resize(at);
+        return;
+    }
+    const auto isInsideLetter = [](char c) { return ((unsigned char)c & 0xc0) == 0x80; };  // UTF-8
+    while (!typed.empty() && isInsideLetter(typed.back()))
+        typed.pop_back();
+    if (!typed.empty()) typed.pop_back();
+}
+
 MessageText Draft::finish(bool useTelex) const {
     MessageText message;
     size_t done = 0;
