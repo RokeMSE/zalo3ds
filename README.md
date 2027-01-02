@@ -53,17 +53,18 @@ picture for the HOME menu again.
 | Screen | Keys |
 | --- | --- |
 | Lists | Up/Down select, A open, L chats, R contacts |
-| Chat | D-pad, Circle Pad or stylus scroll, X write, A send, B back, Y Telex on/off, L photo, R mention (groups) |
+| Chat | D-pad, Circle Pad or stylus scroll, X write, A send, B back, Y Telex, VNI or English, L photo, R mention (groups) |
 | Photo | Up older, Down newer, B back |
 | Mention | Up/Down select, L/R page, A add, B back |
 | Settings | Up/Down select, A change, B back |
 | Everywhere | SELECT settings, START exit |
 
-Touch works for all of these. The settings are on the bottom screen: Telex, the colours
+Touch works for all of these. The settings are on the bottom screen: typing, the colours
 (blue, green, pink or dark) and signing out. `sdmc:/3ds/zalo3ds/settings.json` keeps them.
 
-Type in Telex on the system keyboard (`tieengs Vieetj`). The app converts the text
-when the keyboard closes and shows it before you send it. Turn Telex off for English.
+Type in Telex (`tieengs Vieetj`) or VNI (`tie61ng Vie65t`) on the system keyboard. The app
+converts the text when the keyboard closes and shows it before you send it. "English" leaves
+the text as it is. In VNI, type a digit two times to keep it after a vowel: `a11` is `a1`.
 
 In a group, R adds `@All` or a member at the end of the text. The system keyboard shows
 the name without Vietnamese marks; do not change it there, or it becomes normal text. The
@@ -91,7 +92,7 @@ no calls, no sending of media, and no history beyond what Zalo Web sends at the 
 | `core/session` | Worker thread, reconnect, chat store |
 | `core/photos`, `core/picture` | Download thread, and JPEG and PNG files at a small size |
 | `core/mention` | The text that the user writes, with its mentions |
-| `core/telex` | Telex and composition of Vietnamese letters |
+| `core/telex` | Telex, VNI and composition of Vietnamese letters |
 | `ui/ui` | The screens, without platform code |
 | `ui/text`, `ui/qr`, `ui/settings` | Text layout, QR image, settings and colours |
 | `platform/3ds` | citro2d, input, keyboard, start-up, and the files for the `.cia` |

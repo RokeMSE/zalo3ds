@@ -2,6 +2,10 @@
 
 The `build` workflow uses the text under a version as the notes of its release.
 
+## Unreleased
+
+- Type in VNI (`tie61ng Vie65t`), too: Y in a chat, or Settings, "Typing".
+
 ## 1.0.0
 
 The first version that works on a real New 3DS. Version 0.1.0 can stop at "The Zalo login page

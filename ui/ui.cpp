@@ -5,7 +5,6 @@
 #include <cstdlib>
 #include <ctime>
 
-#include "../core/telex.h"
 #include "../core/version.h"
 #include "qr.h"
 #include "text.h"
@@ -119,7 +118,7 @@ void Ui::setTyped(const std::string& text) {
 }
 
 MessageText Ui::message() {
-    return drafts_[open_].finish(settings_.telex);
+    return drafts_[open_].finish(settings_.typing);
 }
 
 void Ui::refresh(Gfx& g) {
@@ -463,7 +462,7 @@ void Ui::changeSetting(int row) {
         confirmSignOut_ = true;
         return;
     }
-    if (row == TelexRow) settings_.telex = !settings_.telex;
+    if (row == TypingRow) settings_.nextTyping();
     if (row == ThemeRow) settings_.nextTheme();
     settings_.save(settingsFile_);
     invalidate();
@@ -487,7 +486,7 @@ Action Ui::updateChat(const Input& in) {
     if ((in.down & KeyB) || tapped(kBack)) {
         openChat("");
     } else if ((in.down & KeyY) || tapped(kTelex)) {
-        changeSetting(TelexRow);
+        changeSetting(TypingRow);
     } else if ((in.down & KeyX) || tapped(kWriteArea)) {
         return Action::Keyboard;
     } else if (isGroupKey(open_) && ((in.down & KeyR) || tapped(kMention))) {
@@ -694,7 +693,7 @@ void Ui::drawArea(Gfx& g, const Area& area, uint32_t color) {
     g.rect(area.x, area.y, area.w, area.h, color);
 }
 
-void Ui::drawButton(Gfx& g, const Area& area, const char* label, bool strong) {
+void Ui::drawButton(Gfx& g, const Area& area, const std::string& label, bool strong) {
     const Theme& c = colors();
     drawArea(g, area, strong ? c.accent : c.surface);
     drawCentered(g, area.x, area.w, area.y + 10, label, strong ? c.onAccent : c.ink);
@@ -722,7 +721,7 @@ void Ui::drawSettings(Gfx& g) {
         g.text(12, area.y + 12, name, c.ink);
         g.text(kBottomWidth - 12 - widthOf(g, value), area.y + 12, value, c.gray);
     };
-    drawSetting(TelexRow, "Telex typing", settings_.telex ? "On" : "Off");
+    drawSetting(TypingRow, "Typing", settings_.typingName());
     drawSetting(ThemeRow, "Colours", c.name);
     drawSetting(SignOutRow, "Sign out", "");
 
@@ -788,7 +787,7 @@ void Ui::drawDraft(Gfx& g) {
         g.text(16, 42 + float(i - first) * kLine, draftLines_[i], c.ink);
 
     drawButton(g, kBack, "B  Back", false);
-    drawButton(g, kTelex, settings_.telex ? "Y  Telex on" : "Y  Telex off", false);
+    drawButton(g, kTelex, std::string("Y  ") + settings_.typingName(), false);
     drawButton(g, kSend, "A  Send", true);
 }
 

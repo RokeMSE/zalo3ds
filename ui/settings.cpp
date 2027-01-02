@@ -34,6 +34,9 @@ static const Theme kThemes[] = {
 };
 // clang-format on
 
+// In the order of Typing
+static const char* const kTypingNames[] = {"Telex", "VNI", "English"};
+
 const Theme& Settings::colors() const {
     return kThemes[theme];
 }
@@ -42,15 +45,26 @@ void Settings::nextTheme() {
     theme = (theme + 1) % std::size(kThemes);
 }
 
+const char* Settings::typingName() const {
+    return kTypingNames[size_t(typing)];
+}
+
+void Settings::nextTyping() {
+    typing = Typing((size_t(typing) + 1) % std::size(kTypingNames));
+}
+
 void Settings::load(const std::string& path) {
     const Json saved = Json::parse(readFile(path), nullptr, false);
-    telex = jsonText(saved, "telex") != "0";
+    if (jsonText(saved, "telex") == "0") typing = Typing::English;  // version 1.0.0
+    const std::string savedTyping = jsonText(saved, "typing");
+    for (size_t i = 0; i < std::size(kTypingNames); i++)
+        if (savedTyping == kTypingNames[i]) typing = Typing(i);
     const std::string name = jsonText(saved, "theme");
     for (size_t i = 0; i < std::size(kThemes); i++)
         if (name == kThemes[i].name) theme = i;
 }
 
 void Settings::save(const std::string& path) const {
-    replaceFile(path, dumpJson({{"telex", telex ? 1 : 0}, {"theme", colors().name}}));
+    replaceFile(path, dumpJson({{"typing", typingName()}, {"theme", colors().name}}));
 }
 }  // namespace zl

@@ -43,7 +43,9 @@ public:
     void top(Gfx& g);
     void bottom(Gfx& g);
 
-    // The text that the user writes, before the Telex conversion.
+    Typing typing() const { return settings_.typing; }
+
+    // The text that the user writes, before the conversion to Vietnamese.
     const std::string& typed() { return drafts_[open_].typed; }
 
     void setTyped(const std::string& text);
@@ -52,7 +54,7 @@ private:
     // What the bottom screen shows.
     enum class View { SignOut, Settings, SigningIn, Stopped, Chat, Mention, Photo, List };
 
-    enum SettingsRow { TelexRow, ThemeRow, SignOutRow, SettingsRowCount };
+    enum SettingsRow { TypingRow, ThemeRow, SignOutRow, SettingsRowCount };
 
     struct Area {
         float x, y, w, h;
@@ -162,7 +164,7 @@ private:
     void drawRow(Gfx& g, const ThreadRow& row, float y, bool selected);
     void drawTabs(Gfx& g);
     void drawText(Gfx& g, const std::string& s, float y, size_t maxLines, uint32_t color);
-    void drawButton(Gfx& g, const Area& area, const char* label, bool strong);
+    void drawButton(Gfx& g, const Area& area, const std::string& label, bool strong);
     void drawArea(Gfx& g, const Area& area, uint32_t color);
 
     Session& session_;

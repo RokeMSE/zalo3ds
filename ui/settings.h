@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "../core/telex.h"
+
 namespace zl {
 struct Theme {
     const char* name;
@@ -15,11 +17,13 @@ struct Theme {
 };
 
 struct Settings {
-    bool telex = true;
+    Typing typing = Typing::Telex;
     size_t theme = 0;
 
     const Theme& colors() const;
     void nextTheme();
+    const char* typingName() const;
+    void nextTyping();
     void load(const std::string& path);
     void save(const std::string& path) const;
 };

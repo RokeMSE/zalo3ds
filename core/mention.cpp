@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cctype>
 
-#include "telex.h"
 #include "util.h"
 
 namespace zl {
@@ -59,12 +58,12 @@ const Draft::Person* Draft::personAt(size_t position) const {
     return best;
 }
 
-MessageText Draft::finish(bool useTelex) const {
+MessageText Draft::finish(Typing typing) const {
     MessageText message;
     size_t done = 0;
     const auto addTyped = [&](size_t end) {
         const std::string part = typed.substr(done, end - done);
-        message.text += useTelex ? telex(part) : part;
+        message.text += vietnamese(part, typing);
     };
     for (size_t at = typed.find('@'); at != std::string::npos; at = typed.find('@', at + 1)) {
         const Person* person = personAt(at);

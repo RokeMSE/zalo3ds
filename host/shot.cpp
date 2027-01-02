@@ -194,6 +194,14 @@ int main(int argc, char** argv) {
     ui.setTyped("Tooi ddi nhes! Hejn 8h owr Hoof Con Ruaf. DDuwfng queen mang theo aos khoacs");
     press(0);
     shot("4-write");
+    press(KeyY);
+    ui.setTyped("To6i d9i nhe1! He5n 8h o73 Ho62 Con Ru2a");
+    press(0);
+    shot("4-write-vni");
+    press(KeyY);
+    press(KeyY);
+    ui.setTyped("Tooi ddi nhes! Hejn 8h owr Hoof Con Ruaf. DDuwfng queen mang theo aos khoacs");
+    press(0);
 
     press(KeyR);
     waitFor([&] { return !session.members("gg900").loading; });

@@ -38,6 +38,10 @@ static bool isLetter(unsigned c) {
     return (c | 32) >= 'a' && (c | 32) <= 'z';
 }
 
+static bool isDigit(unsigned c) {
+    return c >= '0' && c <= '9';
+}
+
 static unsigned lower(unsigned c) {
     return c < 128 ? c | 32 : c;
 }
@@ -75,63 +79,76 @@ static std::string encode(const Text& text) {
     return s;
 }
 
-// ---- Telex ------------------------------------------------------------------
+// ---- Typing ------------------------------------------------------------------
 
 // Converts one word, key by key.
-class TelexWord {
+class Word {
 public:
+    explicit Word(Typing typing) : vni_(typing == Typing::Vni) {}
+
     void type(unsigned key);
+
+    bool empty() const { return letters_.empty(); }
+
+    void clear() {
+        letters_.clear();
+        tone_ = NoTone;
+        literal_ = false;
+    }
+
     Text finish() const;
 
 private:
     bool toneKey(unsigned key);
     bool strokeKey(unsigned key);
     bool circumflexKey(unsigned key);
+    bool addCircumflex(unsigned vowel, unsigned key);
+    bool breveKey(unsigned key);
     bool hornKey(unsigned key);
     void cancel(unsigned key);
     bool hasVowel() const;
     bool isU(size_t i, Vowel& vowel) const;
     size_t tonePosition() const;
 
+    const bool vni_;
     Text letters_;  // without the tone
     int tone_ = NoTone;
     bool literal_ = false;  // a doubled key cancels: the rest stays as typed
 };
 
-void TelexWord::type(unsigned key) {
-    if (!literal_ && (toneKey(key) || strokeKey(key) || circumflexKey(key) || hornKey(key))) return;
+void Word::type(unsigned key) {
+    if (!literal_ &&
+        (toneKey(key) || strokeKey(key) || circumflexKey(key) || breveKey(key) || hornKey(key)))
+        return;
     letters_.push_back(key);
 }
 
 // The key repeats and so undoes its mark: it is a letter now.
-void TelexWord::cancel(unsigned key) {
+void Word::cancel(unsigned key) {
     letters_.push_back(key);
     literal_ = true;
 }
 
-bool TelexWord::hasVowel() const {
+bool Word::hasVowel() const {
     Vowel vowel;
     for (unsigned c : letters_)
         if (findVowel(c, vowel)) return true;
     return false;
 }
 
-// f s r x j set a tone, z removes it.
-bool TelexWord::toneKey(unsigned key) {
-    int tone;
-    switch (lower(key)) {
-        case 'f': tone = Grave; break;
-        case 's': tone = Acute; break;
-        case 'r': tone = Hook; break;
-        case 'x': tone = Tilde; break;
-        case 'j': tone = Dot; break;
-        case 'z':
-            if (tone_ == NoTone) return false;
-            tone_ = NoTone;
-            return true;
-        default: return false;
+// Telex: f s r x j set a tone, z removes it. VNI: 2 1 3 4 5, and 0.
+bool Word::toneKey(unsigned key) {
+    static const std::string kTelexKeys = "zfsrxj", kVniKeys = "021345";  // in the order of Tone
+    const unsigned small = lower(key);
+    const size_t at =
+        small < 128 ? (vni_ ? kVniKeys : kTelexKeys).find(char(small)) : std::string::npos;
+    if (at == std::string::npos || !hasVowel()) return false;
+    const int tone = int(at);
+    if (tone == NoTone) {
+        if (tone_ == NoTone) return false;
+        tone_ = NoTone;
+        return true;
     }
-    if (!hasVowel()) return false;
     if (tone_ == tone) {
         tone_ = NoTone;
         cancel(key);
@@ -141,10 +158,10 @@ bool TelexWord::toneKey(unsigned key) {
     return true;
 }
 
-// dd -> đ
-bool TelexWord::strokeKey(unsigned key) {
+// dd or d9 -> đ
+bool Word::strokeKey(unsigned key) {
     constexpr unsigned kStroke = 0x111, kCapitalStroke = 0x110;
-    if (lower(key) != 'd' || letters_.empty()) return false;
+    if (lower(key) != (vni_ ? '9' : 'd') || letters_.empty()) return false;
     unsigned& first = letters_[0];
     switch (first) {
         case 'd': first = kStroke; return true;
@@ -157,10 +174,31 @@ bool TelexWord::strokeKey(unsigned key) {
     return true;
 }
 
-// aa -> â, ee -> ê, oo -> ô. The key can come after the final consonants.
-bool TelexWord::circumflexKey(unsigned key) {
+// aa or a6 -> â, ee -> ê, oo -> ô. The key can come after the final consonants.
+bool Word::circumflexKey(unsigned key) {
+    if (!vni_) return addCircumflex(lower(key), key);
+    if (key != '6') return false;
+    for (size_t i = letters_.size(); i-- > 0;) {
+        Vowel v;
+        if (!findVowel(letters_[i], v)) continue;
+        switch (v.base) {
+            case A:
+            case ABreve:
+            case ACirc: return addCircumflex('a', key);
+            case E:
+            case ECirc: return addCircumflex('e', key);
+            case O:
+            case OCirc:
+            case OHorn: return addCircumflex('o', key);
+            default: break;
+        }
+    }
+    return false;
+}
+
+bool Word::addCircumflex(unsigned vowel, unsigned key) {
     int plain, marked, other;  // other: the same letter with a breve or horn
-    switch (lower(key)) {
+    switch (vowel) {
         case 'a': plain = A, marked = ACirc, other = ABreve; break;
         case 'e': plain = E, marked = ECirc, other = E; break;
         case 'o': plain = O, marked = OCirc, other = OHorn; break;
@@ -184,18 +222,40 @@ bool TelexWord::circumflexKey(unsigned key) {
     return false;
 }
 
-bool TelexWord::isU(size_t i, Vowel& vowel) const {
+bool Word::isU(size_t i, Vowel& vowel) const {
     return findVowel(letters_[i], vowel) && vowel.base == U;
 }
 
-// w adds the horn or the breve: ư ơ ă.
-bool TelexWord::hornKey(unsigned key) {
-    if (lower(key) != 'w') return false;
+// VNI only: a8 -> ă. In Telex, w does this too.
+bool Word::breveKey(unsigned key) {
+    if (!vni_ || key != '8') return false;
+    for (size_t i = letters_.size(); i-- > 0;) {
+        Vowel v;
+        if (!findVowel(letters_[i], v)) continue;
+        if (v.base == A || v.base == ACirc) {
+            letters_[i] = letter(ABreve, v.capital);
+            return true;
+        }
+        if (v.base == ABreve) {
+            letters_[i] = letter(A, v.capital);
+            cancel(key);
+            return true;
+        }
+    }
+    return false;
+}
+
+// w adds the horn or the breve: ư ơ ă. 7 adds only the horn.
+bool Word::hornKey(unsigned key) {
+    if (lower(key) != (vni_ ? '7' : 'w')) return false;
     for (size_t i = letters_.size(); i-- > 0;) {
         Vowel v, before;
         if (!findVowel(letters_[i], v)) continue;
         const bool afterU = i > 0 && isU(i - 1, before);
         const bool afterQu = afterU && i > 1 && lower(letters_[i - 2]) == 'q';
+        const bool isA = v.base == A || v.base == ACirc || v.base == ABreve;
+        const bool uOfQu = v.base == U && i == 1 && lower(letters_[0]) == 'q';
+        if (vni_ && (isA || uOfQu)) continue;
         const auto addHornBefore = [&] { letters_[i - 1] = letter(UHorn, before.capital); };
 
         switch (v.base) {
@@ -233,7 +293,7 @@ bool TelexWord::hornKey(unsigned key) {
 }
 
 // The place of the tone, in the "old" style: hòa, thủy. There must be a vowel.
-size_t TelexWord::tonePosition() const {
+size_t Word::tonePosition() const {
     std::vector<size_t> vowels;
     size_t marked = letters_.size();
     for (size_t i = 0; i < letters_.size(); i++) {
@@ -255,7 +315,7 @@ size_t TelexWord::tonePosition() const {
     return vowels.size() == 3 || closed ? vowels[1] : vowels[0];
 }
 
-Text TelexWord::finish() const {
+Text Word::finish() const {
     Text word = letters_;
     if (tone_ == NoTone) return word;
     unsigned& c = word[tonePosition()];
@@ -270,15 +330,16 @@ static bool isAddress(const std::string& token) {
            token.find('@') != std::string::npos;
 }
 
-static void convertToken(const std::string& token, Text& out) {
-    TelexWord word;
+static void convertToken(const std::string& token, Typing typing, Text& out) {
+    Word word(typing);
     const auto endWord = [&] {
         const Text letters = word.finish();
         out.insert(out.end(), letters.begin(), letters.end());
-        word = TelexWord();
+        word.clear();
     };
     for (unsigned c : decode(token)) {
-        if (isLetter(c)) {
+        // In VNI a digit after a letter can be a mark. The others are numbers.
+        if (isLetter(c) || (typing == Typing::Vni && isDigit(c) && !word.empty())) {
             word.type(c);
         } else {
             endWord();
@@ -288,7 +349,8 @@ static void convertToken(const std::string& token, Text& out) {
     endWord();
 }
 
-std::string telex(const std::string& typed) {
+std::string vietnamese(const std::string& typed, Typing typing) {
+    if (typing == Typing::English) return typed;
     std::string out;
     for (size_t start = 0; start < typed.size();) {
         size_t end = typed.find_first_of(" \n\t", start);
@@ -298,7 +360,7 @@ std::string telex(const std::string& typed) {
         if (isAddress(token))
             text = decode(token);
         else
-            convertToken(token, text);
+            convertToken(token, typing, text);
         out += encode(text);
         if (end < typed.size()) out += typed[end];
         start = end + 1;

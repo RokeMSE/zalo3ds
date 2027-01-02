@@ -205,7 +205,9 @@ void showKeyboard(Ui& ui) {
     static char text[4096];
     static SwkbdState keyboard;
     swkbdInit(&keyboard, SWKBD_TYPE_WESTERN, 2, 1000);
-    swkbdSetHintText(&keyboard, "Telex: tieengs Vieetj");
+    // In the order of Typing
+    static const char* const kHints[] = {"Telex: tieengs Vieetj", "VNI: tie61ng Vie65t", "English"};
+    swkbdSetHintText(&keyboard, kHints[size_t(ui.typing())]);
     swkbdSetFeatures(&keyboard, SWKBD_MULTILINE | SWKBD_DARKEN_TOP_SCREEN);
     swkbdSetInitialText(&keyboard, ui.typed().c_str());
     if (swkbdInputText(&keyboard, text, sizeof text) == SWKBD_BUTTON_CONFIRM) ui.setTyped(text);

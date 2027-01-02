@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "telex.h"
+
 namespace zl {
 constexpr const char* kEveryone = "-1";  // Zalo's id for @All
 
@@ -24,7 +26,7 @@ public:
     std::string typed;
 
     void mention(const std::string& id, const std::string& name);  // adds it at the end
-    MessageText finish(bool useTelex) const;
+    MessageText finish(Typing typing) const;
 
 private:
     struct Person {
